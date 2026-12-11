@@ -46,6 +46,25 @@ function lcuGet(lock, p) {
   });
 }
 
+// Binary assets the client serves (e.g. your profile icon), as a data URL
+function lcuAsset(lock, p) {
+  return new Promise((resolve, reject) => {
+    const req = https.get({
+      host: '127.0.0.1', port: lock.port, path: p, rejectUnauthorized: false, timeout: 4000,
+      headers: { Authorization: 'Basic ' + Buffer.from('riot:' + lock.password).toString('base64') },
+    }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => {
+        if (res.statusCode !== 200) return reject(new Error('LCU ' + res.statusCode));
+        resolve(`data:${res.headers['content-type'] || 'image/jpeg'};base64,` + Buffer.concat(chunks).toString('base64'));
+      });
+    });
+    req.on('timeout', () => req.destroy(new Error('timeout')));
+    req.on('error', reject);
+  });
+}
+
 async function detectAccount(installDir) {
   const lock = readLockfile(installDir);
   if (!lock) return null;
@@ -59,4 +78,4 @@ async function detectAccount(installDir) {
   return { gameName: s.gameName, tagLine: s.tagLine, puuid: s.puuid, platform, profileIconId: s.profileIconId, summonerLevel: s.summonerLevel };
 }
 
-module.exports = { detectAccount, readLockfile, lcuGet, REGION_TO_PLATFORM };
+module.exports = { detectAccount, readLockfile, lcuGet, lcuAsset, REGION_TO_PLATFORM };

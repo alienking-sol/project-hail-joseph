@@ -8,6 +8,7 @@
 <body>
 <header class="titlebar">
   <div class="brand"><svg viewBox="0 0 24 24" class="mark" aria-hidden="true"><circle cx="12" cy="12" r="8.2" stroke-dasharray="3.6 2.4" transform="rotate(-62 12 12)"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/></svg>GankAlert</div>
+  <div id="acct-chip" class="acct-chip" hidden><img id="chip-icon" alt=""><span id="chip-name"></span><span id="chip-rank" class="chip-rank"></span></div>
   <div id="status" class="status"><span class="dot"></span><span id="status-text">Waiting for a game</span></div>
 </header>
 
@@ -52,7 +53,7 @@
       <div id="profile" hidden>
         <div class="p-head">
           <div class="avatar"><img id="p-icon" alt=""><span id="p-level"></span></div>
-          <div class="who"><h1 id="p-name"></h1><p id="p-sub"></p></div>
+          <div class="who"><h1 id="p-name"></h1><div class="facts" id="p-facts"></div><p id="p-sub"></p></div>
           <div class="head-actions"><button class="btn" id="p-refresh">Refresh</button></div>
         </div>
 

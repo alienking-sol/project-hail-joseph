@@ -122,6 +122,8 @@ function wireLiveClient() {
   });
   live.on('data', (data) => { engine.onLiveData(data); engine.markLiveDataTime(now()); });
   live.on('gameend', () => {
+    // the client adds the finished match to your history a minute or so after the game
+    setTimeout(() => { if (control && !control.isDestroyed()) control.webContents.send('profile:changed'); }, 90000);
     gamelog.stop();
     callHistory.length = 0; if (!testMode) { stopCapture(); setOverlayVisible(false); } engine.reset(); });
   live.start();

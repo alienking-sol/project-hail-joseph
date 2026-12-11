@@ -49,7 +49,7 @@
       return;
     }
     data = r; loadedOnce = true;
-    render();
+    render(); chip();
     show('profile');
   }
 
@@ -65,14 +65,23 @@
     render();
   };
 
-  // load when the tab is first opened
+  // Load at start (for the title bar chip), and again after each game so the new match shows up
+  open();
+  hj.on('profile:changed', () => open());
   document.querySelector('[data-page="profile"]').addEventListener('click', () => { if (!loadedOnce) open(); });
+  document.getElementById('acct-chip').addEventListener('click', () => document.querySelector('[data-page="profile"]').click());
 
   /* ---------- render ---------- */
   function render() {
     const a = data.account, s = data.summary;
-    $('p-icon').src = data.ddVersion && data.summoner ? `${DD}/${data.ddVersion}/img/profileicon/${data.summoner.icon}.png` : '';
-    $('p-icon').hidden = !(data.ddVersion && data.summoner);
+    const iconSrc = profileIcon();
+    $('p-icon').src = iconSrc || '';
+    $('p-icon').hidden = !iconSrc;
+    const facts = [];
+    if (data.summoner && data.summoner.level) facts.push(`Level ${data.summoner.level}${data.levelProgress != null ? `, ${data.levelProgress}% to ${data.summoner.level + 1}` : ''}`);
+    if (data.honor) facts.push(`Honor level ${data.honor.level}`);
+    if (data.masteryScore) facts.push(`Mastery score ${Number(data.masteryScore).toLocaleString()}`);
+    $('p-facts').innerHTML = facts.map((f) => `<span>${esc(f)}</span>`).join('');
     $('p-level').textContent = data.summoner ? data.summoner.level : '';
     $('p-name').innerHTML = `${esc(a.gameName)}<span>#${esc(a.tagLine)}</span>`;
     $('p-sub').textContent = data.offline ? `League client is closed. Showing your profile from ${ago(data.fetchedAt)}.` : `From your League client. Updated ${ago(data.fetchedAt)}.`;
@@ -106,12 +115,40 @@
     $('p-more').hidden = !data.more;
   }
 
+  function profileIcon() {
+    if (data.summoner && data.summoner.iconUrl) return data.summoner.iconUrl;           // straight from the League client
+    return data.ddVersion && data.summoner ? `${DD}/${data.ddVersion}/img/profileicon/${data.summoner.icon}.png` : null;
+  }
+  const rankName = (x) => (x ? `${TIER[x.tier] || x.tier}${APEX.has(x.tier) || !x.division ? '' : ' ' + x.division}` : '');
+
   function rankCard(title, r) {
+    if (r && !r.tier) {
+      return `<h3>${title}</h3><div class="unranked"><span class="emblem none"></span><div><b>${r.placementsLeft ? 'In placements' : 'Unranked'}</b><small>${r.placementsLeft ? `${r.placementsLeft} placement game${r.placementsLeft === 1 ? '' : 's'} left` : 'No rank yet this season'}</small></div></div>${history(r)}`;
+    }
     if (!r) return `<h3>${title}</h3><div class="unranked"><span class="emblem none"></span><div><b>Unranked</b><small>Play placement games to get a rank.</small></div></div>`;
     const t = r.tier.toLowerCase();
     return `<h3>${title}</h3><div class="ranked"><span class="emblem t-${t}">${TIER[r.tier][0]}</span>
       <div><b class="t-${t}">${TIER[r.tier]}${APEX.has(r.tier) ? '' : ' ' + r.division}</b><small>${r.lp} LP${r.hotStreak ? ', on a win streak' : ''}</small></div></div>
-      <div class="wl"><span>${r.wins}W ${r.losses}L</span><span class="bar"><i style="width:${Math.round(r.wr * 100)}%"></i></span><em>${pct(r.wr)}</em></div>`;
+      <div class="wl"><span>${r.wins}W ${r.losses}L</span><span class="bar"><i style="width:${Math.round(r.wr * 100)}%"></i></span><em>${pct(r.wr)}</em></div>${history(r)}`;
+  }
+
+  function history(r) {
+    const bits = [];
+    if (r.peak && rankName(r.peak) !== rankName(r)) bits.push(`Peak this season <b class="t-${r.peak.tier.toLowerCase()}">${rankName(r.peak)}</b>`);
+    if (r.lastSeason) bits.push(`Last season <b class="t-${r.lastSeason.tier.toLowerCase()}">${rankName(r.lastSeason)}</b>`);
+    return bits.length ? `<p class="rank-hist">${bits.join('<br>')}</p>` : '';
+  }
+
+  // Account chip in the title bar, on every page
+  function chip() {
+    if (!data) return;
+    const solo = data.ranked && data.ranked.solo;
+    $('acct-chip').hidden = false;
+    const src = profileIcon();
+    $('chip-icon').hidden = !src; if (src) $('chip-icon').src = src;
+    $('chip-name').textContent = data.account.gameName;
+    $('chip-rank').textContent = solo && solo.tier ? `${rankName(solo)}, ${solo.lp} LP` : 'Unranked';
+    $('chip-rank').className = 'chip-rank' + (solo && solo.tier ? ' t-' + solo.tier.toLowerCase() : '');
   }
 
   function matchHtml(r) {

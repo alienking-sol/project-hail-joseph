@@ -413,3 +413,13 @@ test('League client ranked stats → solo and flex', () => {
   assert.strictEqual(v.solo.tier, 'GOLD');
   assert.strictEqual(v.flex, null);
 });
+
+test('League client ranked: peak, last season and placements come through', () => {
+  const v = P.rankedView(convertRanked({ queueMap: {
+    RANKED_SOLO_5x5: { queueType: 'RANKED_SOLO_5x5', tier: 'GOLD', division: 'II', leaguePoints: 40, wins: 10, losses: 8, highestTier: 'PLATINUM', highestDivision: 'IV', previousSeasonEndTier: 'SILVER', previousSeasonEndDivision: 'I' },
+    RANKED_FLEX_SR: { queueType: 'RANKED_FLEX_SR', tier: 'NONE', division: 'NA', isProvisional: true, provisionalGamesRemaining: 3, wins: 2, losses: 0 } } }));
+  assert.deepStrictEqual(v.solo.peak, { tier: 'PLATINUM', division: 'IV' });
+  assert.deepStrictEqual(v.solo.lastSeason, { tier: 'SILVER', division: 'I' });
+  assert.strictEqual(v.flex.tier, null);
+  assert.strictEqual(v.flex.placementsLeft, 3);
+});

@@ -6,7 +6,7 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { readLockfile, lcuGet } = require('./lcu');
+const { readLockfile, lcuGet, lcuAsset } = require('./lcu');
 const { convertGame, convertRanked } = require('../core/lcuconvert');
 const P = require('../core/profile');
 
@@ -86,15 +86,21 @@ class ProfileService {
     const st = await this.staticData();
     const s = await lcuGet(lock, '/lol-summoner/v1/current-summoner');
     this.me = { gameName: s.gameName || s.displayName, tagLine: s.tagLine || '', puuid: s.puuid, level: s.summonerLevel, icon: s.profileIconId };
-    const [ranked, mastery] = await Promise.all([
+    const [ranked, mastery, masteryScore, honor, iconUrl] = await Promise.all([
       lcuGet(lock, '/lol-ranked/v1/current-ranked-stats').catch(() => null),
       lcuGet(lock, '/lol-champion-mastery/v1/local-player/champion-mastery').catch(() => null),
+      lcuGet(lock, '/lol-champion-mastery/v1/local-player/champion-mastery-score').catch(() => null),
+      lcuGet(lock, '/lol-honor-v2/v1/profile').catch(() => null),
+      lcuAsset(lock, `/lol-game-data/assets/v1/profile-icons/${s.profileIconId}.jpg`).catch(() => null),
     ]);
     const h = await this.history(lock, st, 0, PAGE);
     this.rows = h.rows; this.loaded = PAGE;
     const payload = {
       account: { gameName: this.me.gameName, tagLine: this.me.tagLine },
-      summoner: { level: this.me.level, icon: this.me.icon },
+      summoner: { level: this.me.level, icon: this.me.icon, iconUrl },
+      masteryScore: typeof masteryScore === 'number' ? masteryScore : (masteryScore && masteryScore.score) || null,
+      honor: honor && honor.honorLevel != null ? { level: honor.honorLevel, checkpoint: honor.checkpoint || 0 } : null,
+      levelProgress: s.percentCompleteForNextLevel != null ? s.percentCompleteForNextLevel : null,
       ranked: P.rankedView(convertRanked(ranked)),
       mastery: (Array.isArray(mastery) ? mastery : []).sort((a, b) => b.championPoints - a.championPoints).slice(0, 8)
         .map((m) => ({ ...(st.champById[m.championId] || { key: String(m.championId), name: String(m.championId) }), level: m.championLevel, points: m.championPoints })),

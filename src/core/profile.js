@@ -124,7 +124,10 @@ function summarize(rows) {
 
 function rankedView(entries) {
   const pick = (q) => (entries || []).find((e) => e.queueType === q) || null;
-  const view = (e) => (e ? { tier: e.tier, division: e.rank, lp: e.leaguePoints, wins: e.wins, losses: e.losses, wr: round(e.wins / Math.max(1, e.wins + e.losses), 3), hotStreak: !!e.hotStreak, series: e.miniSeries || null } : null);
+  const view = (e) => (e ? {
+    tier: e.tier, division: e.rank, lp: e.leaguePoints, wins: e.wins, losses: e.losses, wr: round(e.wins / Math.max(1, e.wins + e.losses), 3),
+    hotStreak: !!e.hotStreak, series: e.miniSeries || null, peak: e.peak || null, lastSeason: e.lastSeason || null, placementsLeft: e.placementsLeft || 0,
+  } : null);
   return { solo: view(pick('RANKED_SOLO_5x5')), flex: view(pick('RANKED_FLEX_SR')) };
 }
 

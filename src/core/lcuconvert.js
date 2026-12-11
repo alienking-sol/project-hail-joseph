@@ -55,12 +55,22 @@ function convertGame(g, champById, myPuuid) {
   };
 }
 
-// /lol-ranked/v1/current-ranked-stats → Riot API league-entry shape
+const realTier = (t) => t && t !== 'NONE' && t !== '' ? t : null;
+const realDiv = (d) => (d && d !== 'NA' ? d : '');
+
+// /lol-ranked/v1/current-ranked-stats → Riot API league-entry shape,
+// plus what the client knows beyond that (peak this season, last season, placements)
 function convertRanked(r) {
   const queues = (r && (r.queues || Object.values(r.queueMap || {}))) || [];
   return queues
-    .filter((q) => q && q.tier && q.tier !== 'NONE' && q.tier !== '')
-    .map((q) => ({ queueType: q.queueType, tier: q.tier, rank: q.division, leaguePoints: q.leaguePoints, wins: q.wins, losses: q.losses, hotStreak: false }));
+    .filter((q) => q && q.queueType && (realTier(q.tier) || realTier(q.previousSeasonEndTier) || q.isProvisional))
+    .map((q) => ({
+      queueType: q.queueType, tier: realTier(q.tier), rank: realDiv(q.division), leaguePoints: q.leaguePoints || 0,
+      wins: q.wins || 0, losses: q.losses || 0, hotStreak: false,
+      peak: realTier(q.highestTier) ? { tier: q.highestTier, division: realDiv(q.highestDivision) } : null,
+      lastSeason: realTier(q.previousSeasonEndTier) ? { tier: q.previousSeasonEndTier, division: realDiv(q.previousSeasonEndDivision) } : null,
+      placementsLeft: q.isProvisional ? (q.provisionalGamesRemaining || 0) : 0,
+    }));
 }
 
 module.exports = { convertGame, convertRanked, POSITION };
