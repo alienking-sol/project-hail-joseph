@@ -34,59 +34,27 @@
 
   /* ---------- states ---------- */
   function show(which) {
-    for (const id of ['profile-setup', 'profile-loading', 'profile']) $(id).hidden = id !== which;
+    for (const id of ['profile-empty', 'profile-loading', 'profile']) $(id).hidden = id !== which;
   }
   function error(msg) { const e = $('profile-error'); e.hidden = !msg; e.textContent = msg || ''; }
 
-  async function open(force) {
+  async function open() {
     error('');
-    const st = await hj.invoke('profile:state');
-    if (!st.account && !window.HJ_FIXTURE) return setup(st);
-    show('profile-loading');
-    $('loading-text').textContent = force ? 'Refreshing…' : 'Loading your profile. The first load can take a minute while matches download.';
-    const r = await hj.invoke('profile:load', !!force);
-    if (r.error) { if (/key|Link your account/i.test(r.error)) setup(st, r.error); else { show('profile'); error(r.error); } return; }
+    if (!data) { show('profile-loading'); $('loading-text').textContent = 'Reading your profile from the League client…'; }
+    const r = await hj.invoke('profile:load');
+    if (r.error) {
+      if (r.code === 'NO_CLIENT' && !data) { show('profile-empty'); return; }
+      if (!data) { show('profile-empty'); }
+      error(r.error);
+      return;
+    }
     data = r; loadedOnce = true;
     render();
     show('profile');
   }
 
-  async function setup(st, msg) {
-    show('profile-setup');
-    if (msg) $('key-msg').textContent = msg;
-    $('rid-platform').innerHTML = st.platforms.map(([id, name]) => `<option value="${id}">${esc(name)}</option>`).join('');
-    if (st.hasKey) { $('api-key').placeholder = 'Key saved. Paste a new one to replace it.'; }
-    const det = await hj.invoke('profile:detect');
-    if (det && det.gameName) {
-      $('detected').hidden = false;
-      $('detected').innerHTML = `<span>Signed in to League as <b>${esc(det.gameName)}#${esc(det.tagLine)}</b></span><button class="btn" id="use-detected">Use this account</button>`;
-      $('rid-name').value = det.gameName; $('rid-tag').value = det.tagLine;
-      if (det.platform) $('rid-platform').value = det.platform;
-      $('use-detected').onclick = () => $('link').click();
-    }
-  }
-
-  $('get-key').onclick = () => hj.invoke('open:url', 'https://developer.riotgames.com/');
-  async function saveKey(input, msg) {
-    const k = input.value.trim();
-    if (!/^RGAPI-/.test(k)) { msg.textContent = 'Riot API keys start with RGAPI-.'; return false; }
-    await hj.invoke('profile:setKey', k);
-    input.value = ''; msg.textContent = 'Key saved.';
-    return true;
-  }
-  $('save-key').onclick = () => saveKey($('api-key'), $('key-msg'));
-  $('save-key-2').onclick = async () => { if (await saveKey($('api-key-2'), $('key-msg-2'))) open(true); };
-  $('link').onclick = async () => {
-    if ($('api-key').value.trim() && !(await saveKey($('api-key'), $('key-msg')))) return;
-    $('link-msg').textContent = 'Looking up your account…';
-    const r = await hj.invoke('profile:link', { gameName: $('rid-name').value, tagLine: $('rid-tag').value, platform: $('rid-platform').value });
-    if (r && r.error) { $('link-msg').textContent = r.error; return; }
-    $('link-msg').textContent = '';
-    open(true);
-  };
-  $('p-refresh').onclick = () => open(true);
-  $('p-settings').onclick = () => { $('acct-settings').hidden = !$('acct-settings').hidden; };
-  $('unlink').onclick = async () => { await hj.invoke('profile:unlink'); data = null; loadedOnce = false; open(); };
+  $('p-retry').onclick = () => open();
+  $('p-refresh').onclick = () => open();
   $('p-more').onclick = async () => {
     const b = $('p-more'); b.disabled = true; b.textContent = 'Loading…';
     const r = await hj.invoke('profile:more');
@@ -107,8 +75,7 @@
     $('p-icon').hidden = !(data.ddVersion && data.summoner);
     $('p-level').textContent = data.summoner ? data.summoner.level : '';
     $('p-name').innerHTML = `${esc(a.gameName)}<span>#${esc(a.tagLine)}</span>`;
-    const region = ((window.HJ_PLATFORMS || {})[a.platform]) || a.platform.toUpperCase();
-    $('p-sub').textContent = `${region}. Updated ${ago(data.fetchedAt)}.`;
+    $('p-sub').textContent = data.offline ? `League client is closed. Showing your profile from ${ago(data.fetchedAt)}.` : `From your League client. Updated ${ago(data.fetchedAt)}.`;
 
     $('rank-solo').innerHTML = rankCard('Ranked Solo/Duo', data.ranked.solo);
     $('rank-flex').innerHTML = rankCard('Ranked Flex', data.ranked.flex);
@@ -181,6 +148,5 @@
         <td><div class="its">${p.items.map(itemImg).join('')}</div></td></tr>`).join('')}</tbody></table>`;
   }
 
-  window.HJ_PLATFORMS = { na1: 'North America', euw1: 'Europe West', eun1: 'Europe Nordic & East', kr: 'Korea', br1: 'Brazil', la1: 'Latin America North', la2: 'Latin America South', oc1: 'Oceania', tr1: 'Turkey', ru: 'Russia', jp1: 'Japan', sg2: 'Southeast Asia', tw2: 'Taiwan', vn2: 'Vietnam', me1: 'Middle East' };
   window.HJProfile = { open };
 })();

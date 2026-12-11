@@ -193,16 +193,10 @@ function wireIpc() {
     return settings.data;
   });
   ipcMain.handle('panels:set', (_e, panels) => { settings.set({ panels }); return true; });
-  // Profile (Riot API). Errors come back as { error } so the page can show them.
-  const safe = (fn) => async (_e, arg) => { try { return await fn(arg); } catch (e) { return { error: e.message || String(e) }; } };
-  ipcMain.handle('profile:state', safe(async () => (process.env.HJ_PROFILE_FIXTURE ? Object.assign(await profile.state(), { account: { gameName: 'Foster', tagLine: 'NA1', platform: 'na1' } }) : profile.state())));
-  ipcMain.handle('profile:detect', safe(() => profile.detect()));
-  ipcMain.handle('profile:setKey', safe((k) => profile.setKey(k)));
-  ipcMain.handle('profile:link', safe((a) => profile.link(a)));
-  ipcMain.handle('profile:unlink', safe(() => profile.unlink()));
-  ipcMain.handle('profile:load', safe((force) => (process.env.HJ_PROFILE_FIXTURE ? require(process.env.HJ_PROFILE_FIXTURE).payload() : profile.load(force))));
+  // Profile (from the League client). Errors come back as { error } so the page can show them.
+  const safe = (fn) => async (_e, arg) => { try { return await fn(arg); } catch (e) { return { error: e.message || String(e), code: e.code }; } };
+  ipcMain.handle('profile:load', safe(() => (process.env.HJ_PROFILE_FIXTURE ? require(process.env.HJ_PROFILE_FIXTURE).payload() : profile.load())));
   ipcMain.handle('profile:more', safe(() => profile.more()));
-  ipcMain.handle('open:url', (_e, url) => { if (/^https:\/\/(developer\.riotgames\.com|github\.com)\//.test(url)) shell.openExternal(url); return true; });
   ipcMain.handle('voice:list', () => ({ voices: voice.list(), available: voice.available() }));
   ipcMain.handle('voice:test', (_e, opts) => speak("Kha'Zix spotted bot side — safe to push top", 'spotted', opts && opts.voiceId));
   ipcMain.handle('layout:edit', (_e, on) => { setEdit(on == null ? !editMode : !!on); return editMode; });

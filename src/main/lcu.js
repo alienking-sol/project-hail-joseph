@@ -59,4 +59,4 @@ async function detectAccount(installDir) {
   return { gameName: s.gameName, tagLine: s.tagLine, puuid: s.puuid, platform, profileIconId: s.profileIconId, summonerLevel: s.summonerLevel };
 }
 
-module.exports = { detectAccount, readLockfile, REGION_TO_PLATFORM };
+module.exports = { detectAccount, readLockfile, lcuGet, REGION_TO_PLATFORM };

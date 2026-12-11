@@ -315,7 +315,6 @@ test('coach: no laning tips after laning phase', () => {
 /* ---------- v0.7: profile ---------- */
 const P = require('../src/core/profile');
 const MF = require('./fixtures/matches');
-const { RiotApi, RateLimiter } = require('../src/main/riotapi');
 
 test('matchRow: my stats, teams and objectives from a Match-V5 payload', () => {
   const r = P.matchRow(MF.makeMatch(1, { champ: 'Kayle', k: 8, d: 2, cs: 200, minutes: 25, win: true }), MF.ME);
@@ -351,38 +350,6 @@ test('rankedView picks solo and flex', () => {
   assert.strictEqual(r.flex.lp, 12);
 });
 
-test('RiotApi: caches finished matches, retries 429 after Retry-After', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-riot-'));
-  let calls = 0, first = true;
-  const get = async (url, headers) => {
-    calls++;
-    assert.strictEqual(headers['X-Riot-Token'], 'RGAPI-test');
-    if (first) { first = false; return { status: 429, headers: { 'retry-after': '0' }, body: '' }; }
-    if (url.includes('/matches/NA1_1')) return { status: 200, headers: {}, body: JSON.stringify(MF.makeMatch(1)) };
-    return { status: 404, headers: {}, body: '' };
-  };
-  const api = new RiotApi(dir, () => 'RGAPI-test', { get });
-  const m1 = await api.match('NA1_1', 'na1');
-  const m2 = await api.match('NA1_1', 'na1');
-  assert.strictEqual(m1.metadata.matchId, m2.metadata.matchId);
-  assert.strictEqual(calls, 2);                               // 429 + one real fetch; second read from disk
-  assert.strictEqual(await api.summoner('x', 'na1'), null);  // 404 → null
-});
-
-test('RiotApi: missing key and rejected key give clear errors', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-riot-'));
-  await assert.rejects(new RiotApi(dir, () => '').summoner('x', 'na1'), /Add your Riot API key/);
-  const api = new RiotApi(dir, () => 'bad', { get: async () => ({ status: 403, headers: {}, body: '' }) });
-  await assert.rejects(api.summoner('x', 'na1'), /expire every 24 hours/);
-});
-
-test('RateLimiter holds requests to the window', async () => {
-  const rl = new RateLimiter([[3, 200]]);
-  const t0 = Date.now();
-  for (let i = 0; i < 4; i++) await rl.take();
-  assert.ok(Date.now() - t0 >= 190, String(Date.now() - t0));
-});
-
 /* ---------- v0.8: editions ---------- */
 const { features } = require('../src/core/features');
 test('public edition switches off unapproved in-game calls', () => {
@@ -410,4 +377,39 @@ test('coach: enemy jungler hanging around → one alert, not one every few secon
   const kinds = [];
   for (let t = 100; t < 160; t++) { const c = coach.evaluate(st, near, t); if (c && c.at === t) kinds.push(c.kind); }
   assert.strictEqual(kinds.filter((k) => k === 'jungler').length, 1);
+});
+
+/* ---------- v0.12: profile from the League client ---------- */
+const { convertGame, convertRanked } = require('../src/core/lcuconvert');
+function lcuGame(win) {
+  const participants = [], ids = [];
+  for (let i = 1; i <= 10; i++) {
+    participants.push({ participantId: i, teamId: i <= 5 ? 100 : 200, championId: i === 1 ? 10 : 86, spell1Id: 4, spell2Id: 12,
+      timeline: { lane: i === 1 ? 'TOP' : 'MIDDLE', role: 'SOLO' },
+      stats: { win: i <= 5 ? win : !win, kills: i === 1 ? 7 : 2, deaths: 3, assists: 5, champLevel: 15, totalMinionsKilled: 180, neutralMinionsKilled: 6,
+        goldEarned: 11000, totalDamageDealtToChampions: 21000, visionScore: 20, item0: 3115, item6: 3340, perk0: 8010, perkPrimaryStyle: 8000, perkSubStyle: 8400 } });
+    ids.push({ participantId: i, player: { gameName: i === 1 ? 'Foster' : 'P' + i, tagLine: 'NA1', puuid: i === 1 ? 'me' : 'p' + i } });
+  }
+  return { gameId: 5123, platformId: 'NA1', gameCreation: 1765400000000, gameDuration: 1800, queueId: 420, gameMode: 'CLASSIC', participants, participantIdentities: ids,
+    teams: [{ teamId: 100, win: win ? 'Win' : 'Fail', baronKills: 1, dragonKills: 3, towerKills: 8 }, { teamId: 200, win: win ? 'Fail' : 'Win', towerKills: 2 }] };
+}
+
+test('League client match → profile row', () => {
+  const m = convertGame(lcuGame(true), { 10: { key: 'Kayle', name: 'Kayle' }, 86: { key: 'Garen', name: 'Garen' } }, 'me');
+  const r = P.matchRow(m, 'me');
+  assert.strictEqual(r.me.champ, 'Kayle');
+  assert.strictEqual(r.me.position, 'TOP');
+  assert.strictEqual(r.win, true);
+  assert.strictEqual(r.me.cs, 186);
+  assert.strictEqual(r.minutes, 30);
+  assert.strictEqual(r.teams[0].dragon, 3);
+  assert.strictEqual(r.queue, 'Ranked Solo/Duo');
+});
+
+test('League client ranked stats → solo and flex', () => {
+  const v = P.rankedView(convertRanked({ queues: [
+    { queueType: 'RANKED_SOLO_5x5', tier: 'GOLD', division: 'II', leaguePoints: 40, wins: 10, losses: 8 },
+    { queueType: 'RANKED_FLEX_SR', tier: '', division: 'NA', leaguePoints: 0, wins: 0, losses: 0 }] }));
+  assert.strictEqual(v.solo.tier, 'GOLD');
+  assert.strictEqual(v.flex, null);
 });

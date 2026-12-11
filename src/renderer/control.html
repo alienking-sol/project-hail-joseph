@@ -45,30 +45,7 @@
     </section>
 
     <section class="page wide" id="page-profile">
-      <div id="profile-setup" class="setup" hidden>
-        <h1 class="title">Link your League account</h1>
-        <p class="lede">Your profile shows your ranked standing, match history and trends from Riot's servers. It needs your own Riot API key, which stays on this PC.</p>
-        <div class="step">
-          <div class="step-n">1</div>
-          <div class="step-body">
-            <b>Riot API key</b>
-            <small>Sign in at developer.riotgames.com and copy the key from your dashboard. Development keys expire every 24 hours. For a key that doesn't expire, register a personal app there.</small>
-            <div class="inline"><input type="password" id="api-key" placeholder="RGAPI-…" autocomplete="off" spellcheck="false"><button class="btn" id="save-key">Save key</button><button class="btn ghost" id="get-key">Get a key</button></div>
-            <p class="msg" id="key-msg"></p>
-          </div>
-        </div>
-        <div class="step">
-          <div class="step-n">2</div>
-          <div class="step-body">
-            <b>Your account</b>
-            <div id="detected" class="detected" hidden></div>
-            <small id="manual-hint">Type your Riot ID, or open the League client and it will be detected.</small>
-            <div class="inline"><input id="rid-name" placeholder="Name" spellcheck="false"><span class="hash">#</span><input id="rid-tag" placeholder="Tag" class="tag" spellcheck="false"><select id="rid-platform"></select><button class="btn primary" id="link">Link account</button></div>
-            <p class="msg" id="link-msg"></p>
-          </div>
-        </div>
-      </div>
-
+      <div id="profile-empty" class="empty-state" hidden><h1 class="title">Your profile</h1><p class="lede">Open the League client and your ranked standing, champion pool and match history will show up here.</p><button class="btn primary" id="p-retry">Check again</button></div>
       <div id="profile-loading" class="loading" hidden><div class="spinner"></div><p id="loading-text">Loading your profile…</p></div>
       <div id="profile-error" class="callout" hidden></div>
 
@@ -76,11 +53,7 @@
         <div class="p-head">
           <div class="avatar"><img id="p-icon" alt=""><span id="p-level"></span></div>
           <div class="who"><h1 id="p-name"></h1><p id="p-sub"></p></div>
-          <div class="head-actions"><button class="btn" id="p-refresh">Refresh</button><button class="btn ghost" id="p-settings">Account settings</button></div>
-        </div>
-        <div class="acct-settings" id="acct-settings" hidden>
-          <div class="inline"><input type="password" id="api-key-2" placeholder="New Riot API key" autocomplete="off" spellcheck="false"><button class="btn" id="save-key-2">Update key</button><button class="btn ghost danger" id="unlink">Unlink account</button></div>
-          <p class="msg" id="key-msg-2"></p>
+          <div class="head-actions"><button class="btn" id="p-refresh">Refresh</button></div>
         </div>
 
         <div class="p-top">
@@ -186,7 +159,7 @@
       </div>
       <h2 class="h2">Built with</h2>
       <div class="group credits">
-        <div class="row"><span><b>Riot Games API and Data Dragon</b><small>Match history, ranked data, champion and item art</small></span></div>
+        <div class="row"><span><b>League client and Data Dragon</b><small>Your profile and match history come from the League client on this PC; champion and item art from Riot's Data Dragon</small></span></div>
         <div class="row"><span><b>Electron</b><small>MIT licence</small></span></div>
         <div class="row"><span><b>Piper text to speech</b><small>MIT licence. Voice models carry the licence of the recordings they were trained on.</small></span></div>
         <div class="row"><span><b>Bricolage Grotesque</b><small>SIL Open Font License 1.1</small></span></div>
