@@ -125,9 +125,9 @@ test('coach: calls respect cooldowns', () => {
   assert.ok(!c || c.kind !== 'push');
 });
 
-test('tracker keeps last-seen ghosts', () => {
+test('tracker keeps last-seen ghosts; names need consistent votes', () => {
   const t = new EnemyTracker();
-  t.update([{ x: 0.2, y: 0.2, champ: 'Khazix' }, { x: 0.8, y: 0.8 }], 10);
+  for (let k = 0; k < 3; k++) t.update([{ x: 0.2, y: 0.2 + k * 0.005, champ: 'Khazix' }, { x: 0.8, y: 0.8 }], 8 + k);
   t.update([{ x: 0.81, y: 0.8 }], 15);
   const g = t.ghosts(20, 45);
   assert.strictEqual(g.length, 1);
@@ -135,6 +135,24 @@ test('tracker keeps last-seen ghosts', () => {
   assert.strictEqual(g[0].age, 10);
   t.setDead('Khazix', true);
   assert.strictEqual(t.ghosts(20, 45).length, 0);
+});
+
+test('tracker: one wrong icon match cannot relabel a track (Vel\'Koz vs Veigar)', () => {
+  const t = new EnemyTracker();
+  for (let k = 0; k < 4; k++) t.update([{ x: 0.5, y: 0.5, champ: 'Veigar' }, { x: 0.2, y: 0.8, champ: 'Velkoz' }], k);
+  t.update([{ x: 0.5, y: 0.5, champ: 'Velkoz' }, { x: 0.2, y: 0.8 }], 4);   // misread
+  const v = t.visible();
+  assert.strictEqual(v.find((x) => x.x === 0.5).champ, 'Veigar');
+  assert.strictEqual(v.find((x) => x.x === 0.2).champ, 'Velkoz');
+});
+
+test('tracker: no ghost drawn on top of a visible enemy', () => {
+  const t = new EnemyTracker();
+  t.update([{ x: 0.5, y: 0.5 }, { x: 0.9, y: 0.1 }], 0);
+  t.update([{ x: 0.9, y: 0.1 }], 1);                 // first goes into fog
+  assert.strictEqual(t.ghosts(1, 45).length, 1);
+  t.update([{ x: 0.9, y: 0.1 }, { x: 0.53, y: 0.5 }], 30); // someone shows up on that spot (new track)
+  assert.strictEqual(t.ghosts(30, 45).length, 0);
 });
 
 test('tracker: icons stacked in a fight are not marked missing', () => {
@@ -150,8 +168,8 @@ test('tracker: icons stacked in a fight are not marked missing', () => {
 test('tracker: stacking times out', () => {
   const t = new EnemyTracker();
   t.update([{ x: 0.5, y: 0.5 }, { x: 0.53, y: 0.52 }], 0, []);
-  for (let s = 1; s <= 14; s++) t.update([{ x: 0.51, y: 0.5 }], s, []);
-  assert.strictEqual(t.ghosts(14, 45).length, 1);
+  for (let s = 1; s <= 14; s++) t.update([{ x: 0.51 + s * 0.02, y: 0.5 }], s, []);   // hidden longer than STACK_MAX
+  assert.strictEqual(t.visible().length, 1);
 });
 
 test('engine end-to-end with real minimap + fake live data', () => {

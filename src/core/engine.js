@@ -6,6 +6,7 @@ const { EnemyTracker } = require('./tracker');
 const { waveStates } = require('./waves');
 const { Coach } = require('./coach');
 const { buildFor } = require('./itembuild');
+const { zoneOf } = require('./mapgeo');
 
 class Engine {
   constructor(settings) {
@@ -18,7 +19,7 @@ class Engine {
     this.lastGameTime = 0;
   }
 
-  reset() { this.tracker.reset(); this.coach = new Coach(this.settings.coach); this.st = null; this.det = null; this.goldHist = []; this.waveHist = null; this.buildCache = null; }
+  reset() { this.tracker.reset(); this.coach = new Coach(this.settings.coach); this.st = null; this.det = null; this.goldHist = []; this.waveHist = null; this.waves = null; this.laneVotes = null; this.buildCache = null; }
 
   // Gold you're generating right now: change in (current gold + item value) over the last 60s
   _gpm(st) {
@@ -45,6 +46,31 @@ class Engine {
     this.det = det;
     this.detAt = wallNow;
     this.tracker.update(det.enemies, this.clock(wallNow), det.allies);
+    const myTeam = this.st ? this.st.myTeam : (this.settings.testTeam || 'ORDER');
+    this.waves = this._smoothWaves(waveStates(det, myTeam));
+    this._learnLane(det);
+  }
+
+  // Normal/practice games often leave "position" empty in the Live Client.
+  // Learn the lane from where you spend the early game (1:30–8:00).
+  _learnLane(det) {
+    const st = this.st;
+    if (!st || st.gameTime < 90 || st.gameTime > 480) return;
+    const meDet = det.allies.find((a) => a.champ && a.champ === st.me.champKey);
+    const p = meDet || det.camera;
+    if (!p) return;
+    const z = zoneOf(p);
+    const c = this.laneVotes || (this.laneVotes = {});
+    if (z === 'TOP' || z === 'MID' || z === 'BOT') c[z] = (c[z] || 0) + 1;
+    else if (z === 'JUNGLE' || z === 'RIVER') c.JUNGLE = (c.JUNGLE || 0) + 1;
+  }
+
+  learnedLane() {
+    const c = this.laneVotes || {};
+    const tot = Object.values(c).reduce((a, b) => a + b, 0);
+    if (tot < 25) return null;
+    const [best, n] = Object.entries(c).sort((a, b) => b[1] - a[1])[0];
+    return n / tot >= 0.5 && best !== 'JUNGLE' ? best : null;
   }
 
   // game clock if we have it, else wall clock (test-video mode)
@@ -67,17 +93,17 @@ class Engine {
     return value;
   }
 
-  // Majority vote over the last 5 readings per lane: minion dots are noisy
+  // Minion dots are noisy: take the most common known state over the last ~2s of frames
   _smoothWaves(w) {
     const h = this.waveHist || (this.waveHist = { TOP: [], MID: [], BOT: [] });
     for (const lane of Object.keys(w)) {
       h[lane].push(w[lane].state);
-      if (h[lane].length > 5) h[lane].shift();
+      if (h[lane].length > 10) h[lane].shift();
       const counts = {};
-      for (const s of h[lane]) counts[s] = (counts[s] || 0) + 1;
-      const [best, n] = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
+      for (const s of h[lane]) if (s !== 'unknown') counts[s] = (counts[s] || 0) + 1;
+      const best = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
       w[lane].raw = w[lane].state;
-      w[lane].state = n >= 3 ? best : 'unknown';
+      w[lane].state = best && best[1] >= Math.max(3, h[lane].length * 0.4) ? best[0] : 'unknown';
     }
     return w;
   }
@@ -92,11 +118,15 @@ class Engine {
       const meDet = st && det.allies.find((a) => a.champ && a.champ === st.me.champKey);
       mm = {
         me: meDet ? { x: meDet.x, y: meDet.y, src: 'icon' } : det.camera ? { x: det.camera.x, y: det.camera.y, src: 'camera' } : null,
-        waves: this._smoothWaves(waveStates(det, myTeam)),
+        waves: this.waves || waveStates(det, myTeam),
         visibleEnemies: this.tracker.visible(),
         ghosts: this.tracker.ghosts(now, this.settings.ghostMaxAge || 45),
         camera: det.camera,
       };
+    }
+    if (st && !st.me.lane) {
+      const l = this.learnedLane();
+      if (l) { st.me.lane = l; st.me.role = st.me.role || { TOP: 'TOP', MID: 'MIDDLE', BOT: 'BOTTOM' }[l]; st.me.laneLearned = true; }
     }
     const call = this.settings.callsEnabled === false ? null : this.coach.evaluate(st || testStats(mm), mm, now);
     return { now, stats: st, minimap: mm, call, build: this._build(st, wallNow) };

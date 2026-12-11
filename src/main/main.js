@@ -5,12 +5,14 @@ const { LiveClient } = require('./liveclient');
 const { Icons } = require('./icons');
 const { Engine } = require('../core/engine');
 const { PiperVoice } = require('./voice');
+const { GameLog } = require('./gamelog');
+const { shell } = require('electron');
 
 const now = () => Date.now() / 1000;
 const preload = path.join(__dirname, 'preload.js');
 const page = (name) => path.join(__dirname, '..', 'renderer', name);
 
-let settings, engine, icons, live, display, voice;
+let settings, engine, icons, live, display, voice, gamelog;
 let overlay, capture, control;
 let editMode = false, overlayHidden = false, testMode = false, captureRunning = false;
 let lastCallAt = null;
@@ -83,6 +85,7 @@ function wireLiveClient() {
   live = new LiveClient(1000);
   live.on('gamestart', async (data) => {
     engine.reset();
+    if (settings.data.gameLogs !== false) gamelog.start();
     engine.onLiveData(data);
     engine.markLiveDataTime(now());
     if (!testMode) { startCapture(); setOverlayVisible(true); }
@@ -95,7 +98,8 @@ function wireLiveClient() {
     else if (process.env.HJ_DD_FIXTURE) engine.setGameData(require(process.env.HJ_DD_FIXTURE)); // dev only
   });
   live.on('data', (data) => { engine.onLiveData(data); engine.markLiveDataTime(now()); });
-  live.on('gameend', () => { if (!testMode) { stopCapture(); setOverlayVisible(false); } engine.reset(); });
+  live.on('gameend', () => {
+    gamelog.stop(); if (!testMode) { stopCapture(); setOverlayVisible(false); } engine.reset(); });
   live.start();
 }
 
@@ -136,6 +140,7 @@ function setEdit(on) {
 function tick() {
   const st = engine.state(now());
   sendItemIcons(st.build);
+  gamelog.write(st, engine.det);
   if (overlay && overlay.isVisible()) overlay.webContents.send('state', st);
   if (control && !control.isDestroyed()) control.webContents.send('state', Object.assign({ inGame: live.inGame, testMode, captureRunning }, st));
   if (st.call && st.call.at !== lastCallAt) {
@@ -146,6 +151,8 @@ function tick() {
 
 function wireIpc() {
   ipcMain.on('detections', (_e, det) => engine.onDetections(det, now()));
+  ipcMain.on('logframe', (_e, dataUrl) => { if (engine.st) gamelog.frame(engine.st.gameTime, dataUrl); });
+  ipcMain.handle('logs:open', () => shell.openPath(gamelog.root));
   ipcMain.on('preview', (_e, p) => { if (control && !control.isDestroyed()) control.webContents.send('preview', p); });
   ipcMain.on('capture:error', (_e, msg) => { if (control && !control.isDestroyed()) control.webContents.send('log', 'Capture error: ' + msg); });
 
@@ -190,6 +197,7 @@ app.whenReady().then(() => {
   engine = new Engine(settings.data);
   icons = new Icons(app.getPath('userData'));
   voice = new PiperVoice(piperDir(), app.getPath('userData'));
+  gamelog = new GameLog(app.getPath('userData'));
 
   // Screen capture source for getDisplayMedia() in the capture window: primary display.
   session.defaultSession.setDisplayMediaRequestHandler((_req, cb) => {

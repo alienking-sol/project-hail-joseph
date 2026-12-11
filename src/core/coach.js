@@ -91,10 +91,11 @@ class Coach {
     const laner = ['TOP', 'MIDDLE', 'BOTTOM', 'UTILITY'].includes(me.role) && me.lane;
     const t = st.gameTime;
     const opp = st.opp;
-    const ws = wave ? wave.state : 'unknown';
-    if (laner && lane === me.lane) {
+    const myWave = mm && mm.waves && me.lane ? mm.waves[me.lane] : null;
+    const ws = myWave ? myWave.state : 'unknown';
+    if (laner) {
       const backGold = me.itemGold < 600 ? c.firstBackGold : c.backGold;
-      const next = nextArrivals(t, lane, 2);
+      const next = nextArrivals(t, me.lane, 2);
       const cannonSoon = next.find((w) => w.cannon && w.arrive - t <= 30);
       const oppTrack = opp && mm ? findTrack(mm, opp.champKey) : null;
       const enemyBase = st.myTeam === 'CHAOS' ? 'BLUE_BASE' : 'RED_BASE';
@@ -131,7 +132,7 @@ class Coach {
       // lane state
       if (opp && t < c.laningUntil && t > 180) {
         const csLead = me.cs - opp.cs, lvlLead = me.level - opp.level;
-        if ((csLead >= 12 || lvlLead >= 1) && (ws === 'pushed' || ws === 'even') && wave && wave.clash != null && wave.clash < 0.48) {
+        if ((csLead >= 12 || lvlLead >= 1) && (ws === 'pushed' || ws === 'even') && myWave && myWave.clash != null && myWave.clash < 0.48) {
           add('freeze', 45, "You're ahead — freeze outside your tower, only last-hit", { level: 'info' });
         } else if (csLead <= -15 || lvlLead <= -2) {
           add('behind', 40, 'Behind in lane — let the wave come to you and farm safely', { level: 'info' });
@@ -139,7 +140,7 @@ class Coach {
       }
       // slow push into an objective
       const objs = st.objectives || {};
-      for (const key of lane === 'BOT' ? ['dragon'] : lane === 'TOP' ? ['grubs', 'herald', 'baron'] : ['dragon', 'baron']) {
+      for (const key of me.lane === 'BOT' ? ['dragon'] : me.lane === 'TOP' ? ['grubs', 'herald', 'baron'] : ['dragon', 'baron']) {
         const o = objs[key];
         if (o && !o.alive && o.in > 60 && o.in <= 100 && ws !== 'crashed-on-us') {
           add('slowpush', 50, `${OBJECTIVES[key].name} in ${fmt(o.in)} — slow push now so the wave crashes as it spawns`, { level: 'info' });

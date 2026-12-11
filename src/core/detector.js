@@ -186,7 +186,7 @@
    * Structures (turrets, inhibitors, nexus) are red/blue icons that never
    * move. We learn them over time: any pixel that is red/blue in most recent
    * frames is "static" and ignored by the minion-dot finder. Minions move, so
-   * they never become static. Dilated by 2px to cover icon edges.
+   * they never become static. Dilated by 1px (2px swallowed minions at towers).
    */
   class StaticMask {
     constructor(n, opts) {
@@ -209,7 +209,7 @@
       m.fill(0);
       for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
         if (a[y * n + x] < t) continue;
-        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
           const xx = x + dx, yy = y + dy;
           if (xx >= 0 && yy >= 0 && xx < n && yy < n) m[yy * n + xx] = 1;
         }

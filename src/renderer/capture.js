@@ -9,7 +9,7 @@ const fctx = frame.getContext('2d', { willReadFrequently: true });
 const icv = document.createElement('canvas'); icv.width = ICON; icv.height = ICON;
 const ictx = icv.getContext('2d', { willReadFrequently: true });
 
-let cfg = null, stream = null, timer = null, sm = null, templates = null, previewOn = false, lastPreview = 0;
+let cfg = null, stream = null, timer = null, sm = null, templates = null, previewOn = false, lastPreview = 0, lastLogFrame = 0;
 
 hj.on('capture:start', async (c) => {
   stop();
@@ -68,6 +68,10 @@ function step() {
     identify(det.allies, templates.allies);
   }
   hj.send('detections', det);
+  if (cfg.mode === 'screen' && performance.now() - lastLogFrame > 5000) {
+    lastLogFrame = performance.now();
+    hj.send('logframe', frame.toDataURL('image/jpeg', 0.8));
+  }
   if (previewOn && performance.now() - lastPreview > 400) {
     lastPreview = performance.now();
     hj.send('preview', { img: frame.toDataURL('image/jpeg', 0.85), det, videoTime: cfg.mode === 'video' ? video.currentTime : null });
@@ -115,33 +119,46 @@ function iconAt(d) {
   return ictx.getImageData(0, 0, ICON, ICON).data;
 }
 
+// Zero-mean normalised cross-correlation per channel → 1 - ncc (0 = identical).
+// Robust to brightness/contrast differences between Data Dragon art and the minimap.
 function cost(a, b) {
-  let s = 0, n = 0;
+  let sa = [0, 0, 0], sb = [0, 0, 0], n = 0;
+  for (let i = 0; i < ICON * ICON; i++) { if (!MASK[i]) continue; const p = i * 4; for (let c = 0; c < 3; c++) { sa[c] += a[p + c]; sb[c] += b[p + c]; } n++; }
+  const ma = sa.map((v) => v / n), mb = sb.map((v) => v / n);
+  let num = 0, da = 0, db = 0;
   for (let i = 0; i < ICON * ICON; i++) {
     if (!MASK[i]) continue;
     const p = i * 4;
-    s += Math.abs(a[p] - b[p]) + Math.abs(a[p + 1] - b[p + 1]) + Math.abs(a[p + 2] - b[p + 2]);
-    n++;
+    for (let c = 0; c < 3; c++) { const x = a[p + c] - ma[c], y = b[p + c] - mb[c]; num += x * y; da += x * x; db += y * y; }
   }
-  return s / (3 * n);
+  const ncc = num / Math.sqrt(da * db + 1e-6);
+  // small colour term so two same-shaped but differently coloured icons still separate
+  const col = (Math.abs(ma[0] - mb[0]) + Math.abs(ma[1] - mb[1]) + Math.abs(ma[2] - mb[2])) / 765;
+  return (1 - ncc) + col;
 }
+
+const MAX_COST = 0.75;   // worse than this → don't name it
+const MARGIN = 0.08;     // best must beat the runner-up by this much
 
 function identify(dets, temps) {
   if (!dets.length || !temps.length) return;
-  const pairs = [];
-  dets.forEach((d, i) => {
+  const table = dets.map((d) => {
     const px = iconAt(d);
-    temps.forEach((t, j) => {
-      const c = Math.min(...t.variants.map((v) => cost(px, v)));
-      pairs.push({ i, j, c });
-    });
+    return temps.map((t) => Math.min(...t.variants.map((v) => cost(px, v))));
+  });
+  const pairs = [];
+  table.forEach((row, i) => {
+    const sorted = row.slice().sort((x, y) => x - y);
+    const unambiguous = sorted.length < 2 || sorted[1] - sorted[0] >= MARGIN;
+    row.forEach((c, j) => pairs.push({ i, j, c, ok: c <= MAX_COST && (c === sorted[0] ? unambiguous : true) }));
   });
   pairs.sort((a, b) => a.c - b.c);
   const usedD = new Set(), usedT = new Set();
   for (const p of pairs) {
-    if (usedD.has(p.i) || usedT.has(p.j) || p.c > 60) continue;
+    if (usedD.has(p.i) || usedT.has(p.j)) continue;
+    if (!p.ok) { usedD.add(p.i); continue; }        // ambiguous → leave unnamed this frame
     dets[p.i].champ = temps[p.j].key;
-    dets[p.i].matchCost = Math.round(p.c);
+    dets[p.i].matchCost = Math.round(p.c * 100) / 100;
     usedD.add(p.i); usedT.add(p.j);
   }
 }

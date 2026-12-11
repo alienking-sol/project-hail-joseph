@@ -45,6 +45,7 @@ hj.on('editMode', (on) => { $('edit-layout').textContent = on ? 'Done' : 'Edit o
 for (const k of ['stats', 'build', 'call']) $('v-' + k).onchange = (e) => hj.invoke('layout:visible', { [k]: e.target.checked });
 $('prev-screen').onclick = () => hj.invoke('preview:screen');
 $('test-open').onclick = async () => { const p = await hj.invoke('test:open'); if (p) log('Testing on ' + p); };
+$('open-logs').onclick = () => hj.invoke('logs:open');
 $('test-stop').onclick = () => hj.invoke('test:stop');
 
 function log(msg) { $('log').textContent = (msg + '\n' + $('log').textContent).slice(0, 2000); }
