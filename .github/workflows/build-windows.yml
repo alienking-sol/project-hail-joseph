@@ -30,7 +30,7 @@ jobs:
         run: |
           mkdir -p vendor
           curl -sSL -o piper.zip https://github.com/rhasspy/piper/releases/download/2023.11.14-2/piper_windows_amd64.zip
-          unzip -q piper.zip -d vendor
+          7z x piper.zip -ovendor -y > /dev/null
           mkdir -p vendor/piper/voices
           HF=https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en
           for v in en_US/ryan/high/en_US-ryan-high en_US/lessac/medium/en_US-lessac-medium en_GB/alan/medium/en_GB-alan-medium en_US/amy/medium/en_US-amy-medium; do
