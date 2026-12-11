@@ -261,6 +261,29 @@ test('coach: opponent hits 6 first → one warning only', () => {
   assert.ok(!later || later.kind !== 'spike');
 });
 
+test('coach: no "ahead — freeze" when behind in CS but up a level', () => {
+  const st = stats.compute(game({ time: 400 }));
+  st.me.level = st.opp.level + 1; st.me.cs = st.opp.cs - 10;
+  for (const k of Object.keys(st.objectives || {})) delete st.objectives[k];
+  const mm = { me: { x: 0.09, y: 0.6 }, waves: { TOP: { state: 'pushed', clash: 0.3 } }, visibleEnemies: [{ x: 0.5, y: 0.5, champ: 'Khazix' }], ghosts: [] };
+  const coach = new Coach(); coach.spikes = new Set(['L2', 'L3', 'L6', 'L11']);
+  const c = coach.evaluate(st, mm, 100);
+  assert.ok(!c || c.kind !== 'freeze', c && c.text);
+  st.me.cs = st.opp.cs + 20;
+  const c2 = new Coach(); c2.spikes = coach.spikes;
+  assert.strictEqual(c2.evaluate(st, mm, 100).kind, 'freeze');
+});
+
+test('coach: no "take Baron" call when you are across the map', () => {
+  const st = stats.compute(game({ time: 1500 }));
+  st.enemiesDead = 2; st.alliesDead = 0; st.me.role = 'TOP';
+  st.objectives = { baron: { alive: true } };
+  const far = new Coach().evaluate(st, { me: { x: 0.85, y: 0.85 }, visibleEnemies: [], ghosts: [] }, 100);
+  assert.ok(!far || far.kind !== 'take');
+  const near = new Coach().evaluate(st, { me: { x: 0.4, y: 0.35 }, visibleEnemies: [], ghosts: [] }, 100);
+  assert.strictEqual(near.kind, 'take');
+});
+
 /* ---------- v0.4: Piper voice ---------- */
 const os = require('os');
 const { PiperVoice, speakable } = require('../src/main/voice');
@@ -433,10 +456,12 @@ const det = (x, y, best, sure) => {               // detection whose icon looks 
   return { x, y, costs };
 };
 const newTracker = () => { const t = new ChampionTracker(); t.setRoster(ROSTER, 'CHAOS'); return t; };
+// first sightings need two agreeing frames
+const spot = (t, dets, time) => { t.update(dets, time - 0.2); t.update(dets, time); };
 
 test('champ tracker: each enemy has exactly one, correctly named marker after going into fog', () => {
   const t = newTracker();
-  t.update([det(0.2, 0.2, 'Lillia'), det(0.5, 0.5, 'Lux')], 0);
+  spot(t, [det(0.2, 0.2, 'Lillia'), det(0.5, 0.5, 'Lux')], 0);
   t.update([det(0.5, 0.5, 'Lux')], 2);                       // Lillia walks into fog
   for (let s = 3; s <= 30; s++) t.update([det(0.5, 0.5, 'Lux')], s);
   const g = t.ghosts(30, 45);
@@ -448,7 +473,7 @@ test('champ tracker: each enemy has exactly one, correctly named marker after go
 
 test('champ tracker: two look-alike icons crossing keep their names (movement wins)', () => {
   const t = newTracker();
-  t.update([det(0.30, 0.50, 'Lux'), det(0.70, 0.50, 'Lillia')], 0);
+  spot(t, [det(0.30, 0.50, 'Lux'), det(0.70, 0.50, 'Lillia')], 0);
   for (let s = 1; s <= 10; s++) {
     const a = 0.30 + s * 0.02, b = 0.70 - s * 0.02;
     t.update([det(a, 0.5, null), det(b, 0.5, null)], s * 0.2);   // icons ambiguous while crossing
@@ -463,7 +488,7 @@ test('champ tracker: two look-alike icons crossing keep their names (movement wi
 
 test('champ tracker: a single misread icon does not teleport a marker', () => {
   const t = newTracker();
-  t.update([det(0.1, 0.1, 'Sett'), det(0.9, 0.9, 'Kalista')], 0);
+  spot(t, [det(0.1, 0.1, 'Sett'), det(0.9, 0.9, 'Kalista')], 0);
   t.update([det(0.1, 0.1, 'Kalista', false), det(0.9, 0.9, 'Kalista')], 0.2);  // Sett's icon briefly looks a bit like Kalista
   const v = t.visible();
   assert.deepStrictEqual(v.find((x) => x.champ === 'Sett'), { champ: 'Sett', x: 0.1, y: 0.1, stacked: false });
@@ -472,16 +497,18 @@ test('champ tracker: a single misread icon does not teleport a marker', () => {
 
 test('champ tracker: reappearing far away after a while is picked up by the icon', () => {
   const t = newTracker();
-  t.update([det(0.2, 0.2, 'Lillia')], 0);
+  spot(t, [det(0.2, 0.2, 'Lillia')], 0);
   t.update([], 1);
   t.update([det(0.8, 0.8, 'Lillia')], 40);
+  assert.strictEqual(t.ghosts(40, 45).length, 1);           // one frame isn't enough to move the marker
+  t.update([det(0.8, 0.8, 'Lillia')], 40.2);
   assert.strictEqual(t.ghosts(40, 45).length, 0);
   assert.strictEqual(t.visible()[0].champ, 'Lillia');
 });
 
 test('champ tracker: detector flicker does not flash a marker', () => {
   const t = newTracker();
-  t.update([det(0.4, 0.4, 'Lux')], 0);
+  spot(t, [det(0.4, 0.4, 'Lux')], 0);
   t.update([], 0.2);                                          // one missed frame
   assert.strictEqual(t.ghosts(0.2, 45).length, 0);
   t.update([det(0.41, 0.4, 'Lux')], 0.4);
@@ -490,7 +517,7 @@ test('champ tracker: detector flicker does not flash a marker', () => {
 
 test('champ tracker: hidden under an ally icon is not "missing"', () => {
   const t = newTracker();
-  t.update([det(0.4, 0.4, 'Sett')], 0);
+  spot(t, [det(0.4, 0.4, 'Sett')], 0);
   for (let s = 1; s <= 8; s++) t.update([], s, [{ x: 0.42, y: 0.41 }]);
   assert.strictEqual(t.ghosts(8, 45).length, 0);
   for (let s = 9; s <= 14; s++) t.update([], s, [{ x: 0.42, y: 0.41 }]);
@@ -499,7 +526,7 @@ test('champ tracker: hidden under an ally icon is not "missing"', () => {
 
 test('champ tracker: dead → no marker; respawn → marker at their fountain', () => {
   const t = newTracker();
-  t.update([det(0.3, 0.3, 'Lux')], 0);
+  spot(t, [det(0.3, 0.3, 'Lux')], 0);
   t.update([], 2);
   t.setDead('Lux', true, 3);
   assert.strictEqual(t.ghosts(4, 45).length, 0);
@@ -510,12 +537,22 @@ test('champ tracker: dead → no marker; respawn → marker at their fountain', 
 
 test('champ tracker: a junk detection cannot steal a champion', () => {
   const t = newTracker();
-  t.update([det(0.2, 0.2, 'Lillia')], 0);
+  spot(t, [det(0.2, 0.2, 'Lillia')], 0);
   t.update([], 1.5);
-  t.update([det(0.9, 0.1, null)], 3);                         // unrecognisable blob far away
+  spot(t, [det(0.9, 0.1, null)], 3);                         // unrecognisable blob far away
   const g = t.ghosts(3, 45);
   assert.strictEqual(g.length, 1);
   assert.deepStrictEqual([g[0].x, g[0].y], [0.2, 0.2]);
+});
+
+test('champ tracker: a covered icon that matches nobody well cannot "spot" an unseen champion (Poppy-in-mid bug)', () => {
+  const t = newTracker();
+  spot(t, [det(0.48, 0.5, 'Lux')], 0);
+  // Lux's icon partly covered: poor match for everyone, slightly "best" for unseen Lillia
+  const blur = { x: 0.48, y: 0.5, costs: { Sett: 0.95, Lillia: 0.79, Lux: 0.97, Kalista: 0.9, Blitzcrank: 0.82 } };
+  for (let k = 1; k <= 10; k++) t.update([blur], k * 0.2);
+  assert.ok(!t.visible().some((v) => v.champ === 'Lillia'), JSON.stringify(t.visible()));
+  assert.ok(t.visible().some((v) => v.champ === 'Lux'));
 });
 
 test('loading screen is not read as a minimap (no bogus markers at game start)', () => {

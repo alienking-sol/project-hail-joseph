@@ -10,7 +10,7 @@ const CONFIG = {
   showSeconds: 6,
   minGap: 25,             // seconds between any two non-urgent calls
   cooldown: {             // seconds before the same kind of call can repeat
-    jungler: 12, spotted: 45, unseen: 75, push: 45, take: 45, group: 120,
+    jungler: 12, spotted: 90, unseen: 75, push: 45, take: 45, group: 120,
     back: 60, oppback: 90, cannon: 90, holdback: 90, spike: 20, level2: 9999, freeze: 150, behind: 180, slowpush: 120,
   },
   firstBackGold: 1100,     // first back: a real component, not a walk
@@ -20,12 +20,14 @@ const CONFIG = {
   junglerNearAge: 4,
   spottedFarDist: 0.45,
   unseenAge: 40,
+  takeRange: 0.4,         // only call an objective take if you can actually get there
 };
 
 const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const LANE_NAME = { TOP: 'top', MID: 'mid', BOT: 'bot' };
 const ZONE_NAME = { TOP: 'top', MID: 'mid', BOT: 'bot', RIVER: 'in river', JUNGLE: 'in jungle', BLUE_BASE: 'in base', RED_BASE: 'in base' };
 
+function laning0(st) { return !st.phase || st.phase === 'laning'; }
 function sideOf(p) { return p.x + p.y < 1 ? 'top side' : 'bot side'; }
 
 class Coach {
@@ -65,11 +67,13 @@ class Coach {
     const arrived = jgNear && this.jgNearSince == null && now - this.jgAwaySince >= 12;
     if (jgNear) { if (this.jgNearSince == null) this.jgNearSince = now; }
     else if (this.jgNearSince != null) { this.jgNearSince = null; this.jgAwaySince = now; }
-    if (arrived && !grouped) {
+    // after laning only warn when you're alone in a side lane — mid-map she's always "near"
+    if (arrived && !grouped && (laning0(st) || inLane)) {
       add('jungler', 100, `${jg.champ} near you${jgAge < 1 ? '' : ` (${Math.round(jgAge)}s ago)`}`, { level: 'danger', urgent: true });
     }
     // 2. Jungler just spotted far away → window to play
-    if (justSpotted && myPos && inLane && !grouped && dist(jgTrack, myPos) > c.spottedFarDist) {
+    const laning = !st.phase || st.phase === 'laning';
+    if (justSpotted && laning && myPos && inLane && !grouped && dist(jgTrack, myPos) > c.spottedFarDist) {
       const z = zoneOf(jgTrack);
       const where = z === 'RIVER' ? `in ${sideOf(jgTrack).replace(' side', '')}-side river` : z === 'JUNGLE' ? `in the ${sideOf(jgTrack)} jungle` : ZONE_NAME[z] || sideOf(jgTrack);
       add('spotted', 70, `${jg.champ} spotted ${where} — safe to push ${LANE_NAME[lane]}`, { level: 'go' });
@@ -79,7 +83,6 @@ class Coach {
       const spot = pickWard(st.myTeam, lane, prog);
       add('unseen', 60, `${jg.champ} unseen${jgAge == null ? '' : ` ${Math.round(jgAge)}s`} — play safe${spot ? `, ward ${spot.name}` : ''}`, { level: 'warn', spot });
     }
-    const laning = !st.phase || st.phase === 'laning';
     // 4. Lane opponent dead → push (laning phase only)
     if (laning && st.opp && st.opp.isDead && st.opp.respawn >= 12 && lane) {
       add('push', 80, `${st.opp.champ} dead (${Math.round(st.opp.respawn)}s) — push and hit the tower`, { level: 'go' });
@@ -91,7 +94,8 @@ class Coach {
       if (!o) continue;
       const name = OBJECTIVES[key].name;
       const near = !lane || OBJECTIVES[key].lanes.includes(lane) || me.role === 'JUNGLE' || me.role === 'UTILITY';
-      if (o.alive && st.enemiesDead >= 2 && st.enemiesDead > st.alliesDead) {
+      const reach = me.role === 'JUNGLE' || (myPos && dist(myPos, OBJECTIVES[key]) <= c.takeRange);
+      if (o.alive && reach && st.enemiesDead >= 2 && st.enemiesDead > st.alliesDead) {
         add('take', 85, `Take ${name} — ${st.enemiesDead} enemies dead`, { level: 'go', spot: OBJECTIVES[key] });
       } else if (!o.alive && o.in <= 45 && o.in > 5 && near) {
         add('group', 65, `${name} in ${fmt(o.in)} — get there`, { level: 'info', spot: OBJECTIVES[key] });
@@ -143,9 +147,10 @@ class Coach {
       // lane state
       if (opp && t < c.laningUntil && t > 180) {
         const csLead = me.cs - opp.cs, lvlLead = me.level - opp.level;
-        if ((csLead >= 12 || lvlLead >= 1) && (ws === 'pushed' || ws === 'even') && myWave && myWave.clash != null && myWave.clash < 0.48) {
+        // ahead = ahead in one and not behind in the other (Live Client CS moves in steps of 10)
+        if (csLead >= 0 && lvlLead >= 0 && (csLead >= 12 || lvlLead >= 1) && (ws === 'pushed' || ws === 'even') && myWave && myWave.clash != null && myWave.clash < 0.48) {
           add('freeze', 45, "You're ahead — freeze outside your tower, only last-hit", { level: 'info' });
-        } else if (csLead <= -15 || lvlLead <= -2) {
+        } else if ((csLead <= -15 && lvlLead <= 0) || lvlLead <= -2) {
           add('behind', 40, 'Behind in lane — let the wave come to you and farm safely', { level: 'info' });
         }
       }
