@@ -298,3 +298,6 @@ img.item, .ph.item, .item.empty { width: 26px; height: 26px; border-radius: 6px;
   .tiles { grid-template-columns: repeat(3, 1fr); }
 }
 @media (max-width: 1080px) { .p-top, .p-cols { grid-template-columns: 1fr; } }
+
+.legal p { margin: 0; padding: 16px 18px; color: var(--muted); font-size: 13px; line-height: 1.55; }
+.credits .row { cursor: default; }

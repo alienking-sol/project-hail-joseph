@@ -382,3 +382,13 @@ test('RateLimiter holds requests to the window', async () => {
   for (let i = 0; i < 4; i++) await rl.take();
   assert.ok(Date.now() - t0 >= 190, String(Date.now() - t0));
 });
+
+/* ---------- v0.8: editions ---------- */
+const { features } = require('../src/core/features');
+test('public edition switches off unapproved in-game calls', () => {
+  const st = stats.compute(game({ opp: { isDead: true, respawn: 25 } }));
+  const mm = { me: { x: 0.09, y: 0.4 }, waves: {}, visibleEnemies: [{ x: 0.15, y: 0.35, champ: 'Khazix' }], ghosts: [] };
+  assert.ok(new Coach({}, features('personal')).evaluate(st, mm, 100));
+  assert.strictEqual(new Coach({}, features('public')).evaluate(st, mm, 100), null);
+  assert.strictEqual(features('public').itemBuild, true);
+});

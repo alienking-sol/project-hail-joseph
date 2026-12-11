@@ -29,7 +29,8 @@ const ZONE_NAME = { TOP: 'top', MID: 'mid', BOT: 'bot', RIVER: 'in river', JUNGL
 function sideOf(p) { return p.x + p.y < 1 ? 'top side' : 'bot side'; }
 
 class Coach {
-  constructor(cfg) {
+  constructor(cfg, feats) {
+    this.feats = feats || require('./features').features();
     this.cfg = Object.assign({}, CONFIG, cfg || {});
     this.cfg.cooldown = Object.assign({}, CONFIG.cooldown, (cfg || {}).cooldown || {});
     this.last = {}; this.current = null; this.lastAny = -1e9; this.prevJgAge = null; this.spikes = new Set();
@@ -149,6 +150,14 @@ class Coach {
         }
       }
     }
+
+    // drop calls whose feature is off in this edition
+    const F = this.feats;
+    const allowed = (x) => F.liveCalls !== false && (
+      ['jungler', 'spotted', 'unseen'].includes(x.kind) ? F.junglerTracking
+        : ['take', 'group'].includes(x.kind) ? F.objectiveCalls
+          : F.laningCalls);
+    for (let i = cands.length - 1; i >= 0; i--) if (!allowed(cands[i])) cands.splice(i, 1);
 
     // keep the current call on screen; only an urgent call can interrupt it
     if (this.current && now - this.current.at < c.showSeconds) {

@@ -7,19 +7,21 @@ const { waveStates } = require('./waves');
 const { Coach } = require('./coach');
 const { buildFor } = require('./itembuild');
 const { zoneOf } = require('./mapgeo');
+const { features } = require('./features');
 
 class Engine {
   constructor(settings) {
     this.settings = settings || {};
     this.tracker = new EnemyTracker();
-    this.coach = new Coach(this.settings.coach);
+    this.feats = features();
+    this.coach = new Coach(this.settings.coach, this.feats);
     this.st = null;
     this.det = null;
     this.detAt = 0;
     this.lastGameTime = 0;
   }
 
-  reset() { this.tracker.reset(); this.coach = new Coach(this.settings.coach); this.st = null; this.det = null; this.goldHist = []; this.waveHist = null; this.waves = null; this.laneVotes = null; this.buildCache = null; }
+  reset() { this.tracker.reset(); this.coach = new Coach(this.settings.coach, this.feats); this.st = null; this.det = null; this.goldHist = []; this.waveHist = null; this.waves = null; this.laneVotes = null; this.buildCache = null; }
 
   // Gold you're generating right now: change in (current gold + item value) over the last 60s
   _gpm(st) {
@@ -120,7 +122,7 @@ class Engine {
         me: meDet ? { x: meDet.x, y: meDet.y, src: 'icon' } : det.camera ? { x: det.camera.x, y: det.camera.y, src: 'camera' } : null,
         waves: this.waves || waveStates(det, myTeam),
         visibleEnemies: this.tracker.visible(),
-        ghosts: this.tracker.ghosts(now, this.settings.ghostMaxAge || 45),
+        ghosts: this.feats.lastSeenMarkers ? this.tracker.ghosts(now, this.settings.ghostMaxAge || 45) : [],
         camera: det.camera,
       };
     }
@@ -130,7 +132,7 @@ class Engine {
     }
     if (st) st.phase = stats.phaseOf(st.gameTime, st.me.lane, st.towers || []);
     const call = this.settings.callsEnabled === false ? null : this.coach.evaluate(st || testStats(mm), mm, now);
-    return { now, stats: st, minimap: mm, call, build: this._build(st, wallNow) };
+    return { now, stats: st, minimap: mm, call, build: this.feats.itemBuild ? this._build(st, wallNow) : null, features: this.feats };
   }
 }
 
