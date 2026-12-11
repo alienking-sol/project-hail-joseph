@@ -28,7 +28,6 @@
     <section class="page active" id="page-live">
       <div class="live">
         <div class="now">
-          <div class="calls-off" id="calls-off" hidden><span>Coaching calls are turned off, so you won't see or hear any.</span><button class="btn primary" id="calls-on">Turn on</button></div>
           <p class="kicker" id="now-label">Your coach</p>
           <h1 class="call" id="call">Start a game and calls will show up here.</h1>
           <div class="gamebar" id="gamebar"></div>
@@ -145,7 +144,7 @@
         <label class="row"><span><b>Stats</b><small>CS per minute, gold per minute, KDA and kill participation</small></span><input type="checkbox" class="switch" id="v-stats"></label>
         <label class="row"><span><b>Item build</b><small>Items picked against the enemy team</small></span><input type="checkbox" class="switch" id="v-build"></label>
         <label class="row"><span><b>Coach call banner</b><small>The call text at the top of your screen</small></span><input type="checkbox" class="switch" id="v-call"></label>
-        <label class="row"><span><b>Hide overlay from screen capture</b><small>Keeps it out of OBS recordings and out of the minimap reader</small></span><input type="checkbox" class="switch" id="hidecap"></label>
+        <label class="row"><span><b>Hide overlay from screen capture</b><small>On: your recordings and OBS don't show the overlay, and the minimap reader can't mistake its markers for real icons. Off: recordings include the overlay.</small></span><input type="checkbox" class="switch" id="hidecap"></label>
       </div>
       <div class="actions"><button class="btn ghost" id="reset-layout">Reset panel positions</button></div>
       <p class="note">Shortcuts: Ctrl+Shift+L edits the layout, Ctrl+Shift+H hides or shows the overlay.</p>

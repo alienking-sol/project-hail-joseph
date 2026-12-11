@@ -33,7 +33,6 @@ for (const id of ['mx', 'my', 'ms']) $(id).addEventListener('change', saveMinima
 $('fps').onchange = (e) => set({ captureFps: Math.max(2, Math.min(15, +e.target.value || 5)) });
 $('reset-mm').onclick = () => { $('mx').value = S.defaults.x; $('my').value = S.defaults.y; $('ms').value = S.defaults.size; saveMinimap(); };
 $('calls').onchange = (e) => set({ callsEnabled: e.target.checked });
-$('calls-on').onclick = () => { $('calls').checked = true; set({ callsEnabled: true }); };
 $('ghosts').onchange = (e) => set({ showGhosts: e.target.checked });
 $('voice').onchange = (e) => set({ voice: e.target.checked });
 $('hidecap').onchange = (e) => set({ hideFromCapture: e.target.checked });
@@ -97,7 +96,6 @@ hj.on('state', (s) => {
   $('status-text').textContent = s.inGame ? 'In game' : s.testMode ? 'Testing a recording' : 'Waiting for a game';
   $('version').textContent = s.version ? 'Version ' + s.version : '';
 
-  $('calls-off').hidden = s.callsOn !== false;
   const call = $('call');
   if (s.call) {
     const key = s.call.text + s.call.at;
