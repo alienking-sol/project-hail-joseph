@@ -54,6 +54,7 @@ jobs:
 
       - run: npm ci
       - run: npm test
+      - run: node scripts/check-champs.js
       - run: npm run dist
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"

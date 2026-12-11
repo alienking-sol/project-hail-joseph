@@ -150,6 +150,7 @@ class Engine {
       markFinished(st.me.items, this.dd);
       if (st.opp) markFinished(st.opp.items, this.dd);
     }
+    this.coach.champData = this.dd && this.dd.champData;
     const call = this.settings.callsEnabled === false ? null : this.coach.evaluate(st || testStats(mm), mm, now);
     return { now, callsOn: this.settings.callsEnabled !== false, stats: st, minimap: mm, call, build: this.feats.itemBuild ? this._build(st, wallNow) : null, features: this.feats };
   }

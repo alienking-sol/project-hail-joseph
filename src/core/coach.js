@@ -16,6 +16,8 @@
  */
 const { zoneOf, relProgress, spotsFor, dist, OBJECTIVES } = require('./mapgeo');
 const { nextArrivals } = require('./waveclock');
+const K = require('./champknowledge');
+const roles = require('./roles');
 
 const CONFIG = {
   showSeconds: 6,
@@ -28,6 +30,7 @@ const CONFIG = {
     jungler: 12, spotted: 90, unseen: 75, push: 45, take: 45, objective: 9999, event: 0,
     back: 60, oppback: 90, cannon: 90, holdback: 90, spike: 20, level2: 9999, freeze: 150, behind: 180,
     firstclear: 9999, lowhp: 60, missing: 60, sideopen: 120, item: 30,
+    gank: 60, jgobj: 60, scuttle: 9999, roam: 90, controlward: 300, matchup: 9999, respect: 20,
   },
   firstBackGold: 1100,     // first back: a real component, not a walk
   backGold: 1300,
@@ -38,11 +41,6 @@ const CONFIG = {
   unseenAge: 40,
   takeRange: 0.4,          // only call an objective take if you can actually get there
   missingAge: 10,
-};
-
-// Champion-specific level milestones (said once each, instead of the generic "you hit 6 first")
-const CHAMP_SPIKES = {
-  Kayle: { 6: 'Level 6 — you\'re ranged now, trade window', 11: 'Level 11 — your waves clear fast, push window', 16: 'Level 16 — full power, group and fight' },
 };
 
 const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -191,25 +189,53 @@ class Coach {
     }
 
     // ---------- Power spikes ----------
-    const spikeTable = CHAMP_SPIKES[me.champKey] || CHAMP_SPIKES[me.champ];
+    const info = K.infoFor(me.champKey);
+    const spikeTable = info && Object.keys(info.own).length ? info.own : null;
     if (spikeTable) {
       for (const L of [6, 11, 16]) {
         const tag = 'own' + L;
-        if (me.level >= L && once(tag)) { if (me.level === L) add('spike', 70, spikeTable[L], { level: 'go', onceKey: tag }); else this.once.add(tag); }
+        if (!spikeTable[L] || !once(tag) || me.level < L) continue;
+        if (me.level === L && !(L === 6 && K.NO_LEVEL6.has(me.champKey))) add('spike', 70, spikeTable[L], { level: 'go', onceKey: tag });
+        else this.once.add(tag);
       }
     }
-    // finished items (mine = power spike, lane opponent's = respect it). Items owned at the first look are not announced.
-    const key = (who, i) => `item:${who}:${i.itemID}`;
+    // the enemy jungler's ult, for laners (once)
+    if (jg && !jg.isDead && laning && inLane && (jg.level || 0) >= 6 && jg.level <= 7) {
+      const jinfo = K.infoFor(jg.champKey);
+      if (jinfo && jinfo.vs[6] && once('jgvs6')) add('respect', 60, jinfo.vs[6], { level: 'warn', onceKey: 'jgvs6' });
+    }
+    // matchup note at the start of the game (once, only for clear early-vs-late matchups)
+    if (st.opp && t >= 5 && t <= 60 && once('matchup')) {
+      const note = K.matchupNote(me.champKey, st.opp.champKey, st.opp.champ);
+      if (note) add('matchup', 47, note, { level: 'info', onceKey: 'matchup' });
+      else this.once.add('matchup');
+    }
+    // finished items: only the counts that are real spikes for that champion's class
+    // (a marksman's 2nd and 3rd item, a mage's 1st and 2nd…). Items owned at the first look are not announced.
+    const itemKey = (who, i) => `item:${who}:${i.itemID}`;
     // (wait until item data is loaded, so items already owned aren't announced as new)
     if (!this.itemBase && (!(me.items || []).length || (me.items || []).some((i) => i.done !== undefined))) {
       this.itemBase = true;
-      for (const i of me.items || []) if (i.done) this.once.add(key('me', i));
-      for (const i of (st.opp && st.opp.items) || []) if (i.done) this.once.add(key('opp', i));
+      for (const i of me.items || []) if (i.done) this.once.add(itemKey('me', i));
+      for (const i of (st.opp && st.opp.items) || []) if (i.done) this.once.add(itemKey('opp', i));
     }
-    const fresh = (me.items || []).find((i) => i.done && once(key('me', i)));
-    if (fresh) add('item', 62, `${fresh.name} done — power spike`, { level: 'go', onceKey: key('me', fresh) });
-    const oppFresh = st.opp && (laning || inLane) ? (st.opp.items || []).find((i) => i.done && once(key('opp', i))) : null;
-    if (oppFresh) add('item', 52, `${st.opp.champ} finished ${oppFresh.name} — respect trades`, { level: 'warn', onceKey: key('opp', oppFresh) });
+    const ORD = ['', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth'];
+    const itemCall = (who, champKey, items, make) => {
+      const doneItems = (items || []).filter((i) => i.done);
+      const fresh = doneItems.find((i) => once(itemKey(who, i)));
+      if (!fresh) return;
+      const spikes = K.itemSpikeCounts(champKey, this.champData);
+      if (spikes.includes(doneItems.length)) make(fresh, ORD[doneItems.length] || doneItems.length);
+      else this.once.add(itemKey(who, fresh));     // not a spike: remember it silently
+    };
+    itemCall('me', me.champKey, me.items, (it, n) => add('item', 62, `${it.name} done — ${n}-item power spike`, { level: 'go', onceKey: itemKey('me', it) }));
+    if (st.opp && (laning || inLane)) itemCall('opp', st.opp.champKey, st.opp.items, (it, n) => add('item', 52, `${st.opp.champ} finished ${it.name} — ${n}-item spike, respect trades`, { level: 'warn', onceKey: itemKey('opp', it) }));
+
+    // ---------- Role windows: jungle ganks/objectives, mid & support roams, vision ----------
+    const myWaveR = mm && mm.waves && me.lane ? mm.waves[me.lane] : null;
+    const ctx = { st, mm, me, myPos, laning, t, jgTrack, myWave: myWaveR, zone };
+    const roleCands = me.role === 'JUNGLE' ? roles.jungleCalls(ctx) : roles.roamCalls(ctx);
+    for (const x of roleCands.concat(roles.visionCalls(ctx))) if (!x.onceKey || once(x.onceKey)) cands.push(x);
 
     // ---------- Laning (wave management + recall timing) ----------
     const laner = laning && ['TOP', 'MIDDLE', 'BOTTOM', 'UTILITY'].includes(me.role) && me.lane;
@@ -232,8 +258,9 @@ class Coach {
         for (const L of [2, 3, 6, 11]) {
           const tag = 'L' + L;
           if (this.spikes.has(tag)) continue;
-          if (opp.level >= L && me.level < L) { this.spikes.add(tag); add('spike', 72, `${opp.champ} hit ${L} first — all-in threat`, { level: 'warn' }); break; }
-          if (me.level >= L && opp.level < L) { this.spikes.add(tag); if ((L === 2 || L === 6) && !(spikeTable && spikeTable[L])) add('spike', 72, `You hit ${L} first — trade window`, { level: 'go' }); break; }
+          const vsNote = (K.infoFor(opp.champKey) || { vs: {} }).vs[L];
+          if (opp.level >= L && me.level < L) { this.spikes.add(tag); add('spike', 72, vsNote ? `${opp.champ} hit ${L} first — ${vsNote.replace(/^.*? has ult — /, '')}` : `${opp.champ} hit ${L} first — all-in threat`, { level: 'warn' }); break; }
+          if (me.level >= L && opp.level < L) { this.spikes.add(tag); if ((L === 2 || (L === 6 && !K.NO_LEVEL6.has(me.champKey))) && !(spikeTable && spikeTable[L])) add('spike', 72, `You hit ${L} first — trade window`, { level: 'go' }); break; }
         }
       }
       // opponent recalled → crash and back / take plates
@@ -274,8 +301,8 @@ class Coach {
     // drop calls whose feature is off in this edition
     const F = this.feats;
     const allowed = (x) => F.liveCalls !== false && (
-      ['jungler', 'spotted', 'unseen', 'firstclear', 'missing'].includes(x.kind) ? F.junglerTracking
-        : ['take', 'objective', 'event'].includes(x.kind) ? F.objectiveCalls
+      ['jungler', 'spotted', 'unseen', 'firstclear', 'missing', 'gank', 'scuttle'].includes(x.kind) ? F.junglerTracking
+        : ['take', 'objective', 'event', 'jgobj'].includes(x.kind) ? F.objectiveCalls
           : F.laningCalls);
     for (let i = cands.length - 1; i >= 0; i--) if (!allowed(cands[i]) || (fighting && cands[i].priority < c.fightMinPriority && !cands[i].urgent)) cands.splice(i, 1);
 

@@ -317,7 +317,7 @@ test('coach: finished item → one power-spike call; items owned at start are no
   const coach = new Coach();
   coach.evaluate(mk([{ itemID: 1055 }]), quietMM({ x: 0.5, y: 0.5 }), 0);
   const c = coach.evaluate(mk([{ itemID: 1055 }, { itemID: 3115 }]), quietMM({ x: 0.5, y: 0.5 }), 100);
-  assert.strictEqual(c.text, "Nashor's Tooth done — power spike");
+  assert.strictEqual(c.text, "Nashor's Tooth done — first-item power spike");
   const again = coach.evaluate(mk([{ itemID: 1055 }, { itemID: 3115 }]), quietMM({ x: 0.5, y: 0.5 }), 200);
   assert.ok(!again || again.kind !== 'item');
   const fresh = new Coach().evaluate(mk([{ itemID: 3115 }]), quietMM({ x: 0.5, y: 0.5 }), 0);
@@ -347,6 +347,74 @@ test('coach: call budget — no more than 6 non-urgent calls in 5 minutes', () =
     if (c && c.at === now) n++;
   }
   assert.ok(n <= 6, `got ${n}`);
+});
+
+/* ---------- v0.17: every role and champion ---------- */
+const K = require('../src/core/champknowledge');
+const noOnce = (coach, ...keys) => { for (const k of keys) coach.once.add(k); return coach; };
+
+test('jungle: enemy laner pushed up + their jungler shown far → gank window', () => {
+  const st = stats.compute(game({ time: 400 })); st.me.role = 'JUNGLE'; st.me.lane = null; st.phase = 'laning';
+  const mm = { me: { x: 0.25, y: 0.5 }, waves: { TOP: { state: 'pushed' } }, allies: [], ghosts: [],
+    visibleEnemies: [{ champ: 'Darius', x: 0.08, y: 0.5 }, { champ: 'Khazix', x: 0.9, y: 0.85 }] };
+  const c = noOnce(new Coach(), 'matchup').evaluate(st, mm, 100);
+  assert.strictEqual(c.kind, 'gank');
+  assert.match(c.text, /Darius pushed up top, Kha'Zix shown .* — gank window/);
+  // their jungler unseen → no gank call (could be waiting there)
+  const mm2 = Object.assign({}, mm, { visibleEnemies: [mm.visibleEnemies[0]] });
+  const c2 = noOnce(new Coach(), 'matchup').evaluate(st, mm2, 100);
+  assert.ok(!c2 || c2.kind !== 'gank');
+});
+
+test('jungle: their jungler shown top while you are at Dragon → Dragon window', () => {
+  const st = stats.compute(game({ time: 400 })); st.me.role = 'JUNGLE'; st.me.lane = null; st.phase = 'laning';
+  const mm = { me: { x: 0.65, y: 0.68 }, waves: {}, allies: [], ghosts: [], visibleEnemies: [{ champ: 'Khazix', x: 0.3, y: 0.2 }] };
+  const c = noOnce(new Coach(), 'matchup').evaluate(st, mm, 100);
+  assert.strictEqual(c.kind, 'jgobj');
+  assert.match(c.text, /Dragon window/);
+});
+
+test('mid: wave crashed + bot laner pushed up → roam window', () => {
+  const st = stats.compute(game({ time: 300 })); st.me.role = 'MIDDLE'; st.me.lane = 'MID'; st.phase = 'laning';
+  const mm = { me: { x: 0.6, y: 0.4 }, waves: { MID: { state: 'crashing' }, BOT: { state: 'pushed' } }, allies: [], ghosts: [],
+    visibleEnemies: [{ champ: 'Kaisa', x: 0.5, y: 0.92 }, { champ: 'Khazix', x: 0.2, y: 0.2 }] };
+  const c = noOnce(new Coach(), 'matchup').evaluate(st, mm, 100);
+  assert.strictEqual(c.kind, 'roam');
+  assert.match(c.text, /Kai'Sa pushed up bot — roam window/);
+});
+
+test('support: shopping in base without a control ward', () => {
+  const st = stats.compute(game({ time: 600, gold: 300 })); st.me.role = 'UTILITY'; st.me.lane = 'BOT';
+  const c = noOnce(new Coach(), 'matchup').evaluate(st, quietMM({ x: 0.05, y: 0.95 }), 100);
+  assert.strictEqual(c.kind, 'controlward');
+});
+
+test('matchup note: late-game champion vs early-game lane opponent', () => {
+  assert.strictEqual(K.matchupNote('Kayle', 'Darius', 'Darius'), 'Darius is stronger early — you outscale later');
+  assert.strictEqual(K.matchupNote('Kayle', 'Nasus', 'Nasus'), null);
+  const st = stats.compute(game({ time: 20 }));
+  const c = new Coach().evaluate(st, quietMM({ x: 0.1, y: 0.7 }), 100);
+  assert.strictEqual(c.kind, 'matchup');
+});
+
+test('item spikes follow the class: a marksman\'s first item is not called, the second is', () => {
+  const dd = require('./fixtures/ddragon');
+  assert.deepStrictEqual(K.itemSpikeCounts('Kaisa', dd.champData), [2, 3]);
+  assert.deepStrictEqual(K.itemSpikeCounts('Kayle', dd.champData).length > 0, true);
+});
+
+test('enemy level 6 uses the champion note', () => {
+  const st = stats.compute(game({ time: 300, opp: { level: 6 } })); st.me.level = 5;
+  const c = noOnce(new Coach(), 'matchup').evaluate(st, null, 100);
+  assert.strictEqual(c.text, 'Darius hit 6 first — the dunk executes at low HP, 5 stacks is his all-in');
+});
+
+test('champion notes: every entry is well-formed', () => {
+  for (const [k, v] of Object.entries(K.CHAMPS)) {
+    assert.ok(['early', 'mid', 'late'].includes(v.scale), k);
+    for (const txt of [...Object.values(v.own), ...Object.values(v.vs)]) assert.ok(txt.length <= 80 && !/[.!]$/.test(txt), `${k}: ${txt}`);
+  }
+  assert.ok(Object.keys(K.CHAMPS).length >= 140);
 });
 
 /* ---------- v0.4: Piper voice ---------- */
