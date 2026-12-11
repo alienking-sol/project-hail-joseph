@@ -13,14 +13,15 @@ const now = () => Date.now() / 1000;
 const preload = path.join(__dirname, 'preload.js');
 const appIcon = path.join(__dirname, '..', 'renderer', 'icon.png');
 
-// The app used to be called "Project Hail Joseph". Carry its settings, API key,
-// linked account, match cache and logs over to the new Fogwatch folder once.
+// The app was called "Project Hail Joseph", then briefly "Fogwatch". Carry the
+// settings, API key, linked account, match cache and logs over to GankAlert once.
 function migrateOldData() {
   const fs = require('fs');
   const newDir = app.getPath('userData');
-  const oldDir = path.join(app.getPath('appData'), 'Project Hail Joseph');
+  const oldDir = ['Fogwatch', 'Project Hail Joseph'].map((n) => path.join(app.getPath('appData'), n))
+    .find((d) => fs.existsSync(path.join(d, 'settings.json')));
   try {
-    if (fs.existsSync(oldDir) && !fs.existsSync(path.join(newDir, 'settings.json'))) {
+    if (oldDir && !fs.existsSync(path.join(newDir, 'settings.json'))) {
       fs.mkdirSync(newDir, { recursive: true });
       for (const name of ['settings.json', 'riot-cache', 'ddragon', 'logs', 'voice-cache']) {
         const from = path.join(oldDir, name);
@@ -61,12 +62,12 @@ function createWindows() {
   capture.loadFile(page('capture.html'));
 
   control = new BrowserWindow({
-    width: 1180, height: 800, minWidth: 940, minHeight: 640, title: 'Fogwatch', autoHideMenuBar: true,
+    width: 1180, height: 800, minWidth: 940, minHeight: 640, title: 'GankAlert', autoHideMenuBar: true,
     backgroundColor: '#11161F', titleBarStyle: 'hidden', icon: appIcon,
     titleBarOverlay: { color: '#11161F', symbolColor: '#AEB9CC', height: 44 },
     webPreferences: { preload },
   });
-  control.setTitle('Fogwatch v' + app.getVersion());
+  control.setTitle('GankAlert v' + app.getVersion());
   control.loadFile(page('control.html'));
   control.on('page-title-updated', (e) => e.preventDefault());
   control.on('closed', () => app.quit());

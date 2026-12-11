@@ -8,4 +8,4 @@
 | Bricolage Grotesque | SIL Open Font License 1.1 | `src/renderer/fonts/OFL-BricolageGrotesque.txt` |
 | Riot Games API, Data Dragon | Riot Developer Terms and policies | Product must be registered with Riot. Required notice is shown on the About page. |
 
-Fogwatch isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.
+GankAlert isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.
