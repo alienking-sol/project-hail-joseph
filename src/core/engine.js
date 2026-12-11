@@ -5,6 +5,7 @@ const stats = require('./stats');
 const { EnemyTracker } = require('./tracker');
 const { waveStates } = require('./waves');
 const { Coach } = require('./coach');
+const { buildFor } = require('./itembuild');
 
 class Engine {
   constructor(settings) {
@@ -17,7 +18,7 @@ class Engine {
     this.lastGameTime = 0;
   }
 
-  reset() { this.tracker.reset(); this.coach = new Coach(this.settings.coach); this.st = null; this.det = null; this.goldHist = []; }
+  reset() { this.tracker.reset(); this.coach = new Coach(this.settings.coach); this.st = null; this.det = null; this.goldHist = []; this.waveHist = null; this.buildCache = null; }
 
   // Gold you're generating right now: change in (current gold + item value) over the last 60s
   _gpm(st) {
@@ -54,6 +55,33 @@ class Engine {
 
   markLiveDataTime(wallNow) { this._stAt = wallNow; }
 
+  setGameData(dd) { this.dd = dd; this.buildCache = null; }
+
+  // Recompute the item build every 10s (enemy items change it)
+  _build(st, wallNow) {
+    if (!st || !this.dd || !this.dd.champData) return this.buildCache ? this.buildCache.value : null;
+    if (this.buildCache && wallNow - this.buildCache.at < 10) return this.buildCache.value;
+    let value = null;
+    try { value = buildFor(st.me, st.enemies, this.dd.champData, this.dd.itemJson); } catch (e) { value = null; }
+    this.buildCache = { at: wallNow, value };
+    return value;
+  }
+
+  // Majority vote over the last 5 readings per lane: minion dots are noisy
+  _smoothWaves(w) {
+    const h = this.waveHist || (this.waveHist = { TOP: [], MID: [], BOT: [] });
+    for (const lane of Object.keys(w)) {
+      h[lane].push(w[lane].state);
+      if (h[lane].length > 5) h[lane].shift();
+      const counts = {};
+      for (const s of h[lane]) counts[s] = (counts[s] || 0) + 1;
+      const [best, n] = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
+      w[lane].raw = w[lane].state;
+      w[lane].state = n >= 3 ? best : 'unknown';
+    }
+    return w;
+  }
+
   state(wallNow) {
     const now = this.clock(wallNow);
     const st = this.st;
@@ -64,14 +92,14 @@ class Engine {
       const meDet = st && det.allies.find((a) => a.champ && a.champ === st.me.champKey);
       mm = {
         me: meDet ? { x: meDet.x, y: meDet.y, src: 'icon' } : det.camera ? { x: det.camera.x, y: det.camera.y, src: 'camera' } : null,
-        waves: waveStates(det, myTeam),
+        waves: this._smoothWaves(waveStates(det, myTeam)),
         visibleEnemies: this.tracker.visible(),
         ghosts: this.tracker.ghosts(now, this.settings.ghostMaxAge || 45),
         camera: det.camera,
       };
     }
     const call = this.settings.callsEnabled === false ? null : this.coach.evaluate(st || testStats(mm), mm, now);
-    return { now, stats: st, minimap: mm, call };
+    return { now, stats: st, minimap: mm, call, build: this._build(st, wallNow) };
   }
 }
 

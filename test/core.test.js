@@ -167,3 +167,78 @@ test('engine end-to-end with real minimap + fake live data', () => {
   assert.strictEqual(s.minimap.visibleEnemies.length, 2);
   assert.ok(s.minimap.waves.BOT);
 });
+
+/* ---------- v0.3: item builds ---------- */
+const { buildFor } = require('../src/core/itembuild');
+const dd = require('./fixtures/ddragon');
+const en = (keys, extra) => keys.map((k) => Object.assign({ champ: k, champKey: k, role: '', items: [] }, (extra || {})[k] || {}));
+
+test('build: Kayle vs heavy AD comp with healers gets Zhonya + anti-heal', () => {
+  const b = buildFor({ champKey: 'Kayle', items: [] }, en(['Darius', 'Khazix', 'Aatrox', 'Kaisa', 'Soraka']), dd.champData, dd.itemJson);
+  assert.strictEqual(b.cls, 'AP_ONHIT');
+  const names = b.items.map((i) => i.name);
+  assert.strictEqual(names[0], "Nashor's Tooth");
+  assert.ok(names.includes('Morellonomicon'), names.join(', '));
+  assert.ok(names.includes("Zhonya's Hourglass"), names.join(', '));
+  assert.ok(b.comp.adPct >= 60, String(b.comp.adPct));
+  assert.strictEqual(b.items.length, 6);
+});
+
+test('build: marksman vs tanky CC comp gets Mercs, LDR, QSS item', () => {
+  const b = buildFor({ champKey: 'Jinx', items: [] }, en(['Malphite', 'Ornn', 'Leona', 'Lux', 'Ahri']), dd.champData, dd.itemJson);
+  const names = b.items.map((i) => i.name);
+  assert.ok(names.includes("Mercury's Treads"), names.join(', '));
+  assert.ok(names.includes("Lord Dominik's Regards"), names.join(', '));
+  assert.ok(names.includes('Mercurial Scimitar'), names.join(', '));
+});
+
+test('build: owned items are flagged and mode-only item copies are ignored', () => {
+  const b = buildFor({ champKey: 'Jinx', items: [{ itemID: 3031 }] }, en(['Zed', 'Talon', 'Darius', 'Kaisa', 'Leona']), dd.champData, dd.itemJson);
+  const ie = b.items.find((i) => i.name === 'Infinity Edge');
+  assert.strictEqual(ie.id, 3031);
+  assert.strictEqual(ie.owned, true);
+});
+
+test('build: enemy items shift AD/AP read (Kaisa building AP)', () => {
+  const ad = buildFor({ champKey: 'Kayle', items: [] }, en(['Kaisa']), dd.champData, dd.itemJson).comp.apPct;
+  const ap = buildFor({ champKey: 'Kayle', items: [] }, en(['Kaisa'], { Kaisa: { items: [{ itemID: 3089 }, { itemID: 3089 }] } }), dd.champData, dd.itemJson).comp.apPct;
+  assert.ok(ap > ad + 15, `${ad} → ${ap}`);
+});
+
+/* ---------- v0.3: laning calls ---------- */
+const { schedule } = require('../src/core/waveclock');
+
+test('wave clock matches 2026 rules', () => {
+  const w = schedule(1600);
+  assert.deepStrictEqual(w.slice(0, 4).map((x) => [x.spawn, x.cannon]), [[30, false], [60, false], [90, true], [120, false]]);
+  assert.ok(w.find((x) => x.spawn === 865).cannon);   // 14:25
+  assert.ok(w.find((x) => x.spawn === 1540).cannon);  // 25:40
+});
+
+test('coach: wave crashed + gold → back now', () => {
+  const st = stats.compute(game({ time: 400, gold: 1400 }));
+  st.me.itemGold = 1000;
+  const mm = { me: { x: 0.09, y: 0.2 }, waves: { TOP: { state: 'crashing', clash: 0.7 } }, visibleEnemies: [{ x: 0.5, y: 0.5, champ: 'Khazix' }], ghosts: [] };
+  const c = new Coach().evaluate(st, mm, 100);
+  assert.strictEqual(c.kind, 'back');
+  assert.match(c.text, /back now/);
+});
+
+test('coach: lane opponent seen in base → crash and back', () => {
+  const st = stats.compute(game({ time: 400, gold: 1200 }));
+  const mm = { me: { x: 0.09, y: 0.3 }, waves: { TOP: { state: 'even' } }, visibleEnemies: [{ x: 0.9, y: 0.1, champ: 'Darius' }, { x: 0.5, y: 0.5, champ: 'Khazix' }], ghosts: [] };
+  const c = new Coach().evaluate(st, mm, 100);
+  assert.strictEqual(c.kind, 'oppback');
+  assert.match(c.text, /Darius backed/);
+});
+
+test('coach: opponent hits 6 first → one warning only', () => {
+  const coach = new Coach();
+  const st = stats.compute(game({ time: 500, opp: { level: 6 } }));
+  st.me.level = 5;
+  const c = coach.evaluate(st, null, 100);
+  assert.strictEqual(c.kind, 'spike');
+  assert.match(c.text, /hit 6 first/);
+  const later = coach.evaluate(st, null, 200);
+  assert.ok(!later || later.kind !== 'spike');
+});

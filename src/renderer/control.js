@@ -8,6 +8,8 @@ async function load() {
   $('mx').value = s.minimap.x; $('my').value = s.minimap.y; $('ms').value = s.minimap.size;
   $('calls').checked = s.callsEnabled; $('voice').checked = s.voice; $('ghosts').checked = s.showGhosts;
   $('hidecap').checked = s.hideFromCapture; $('fps').value = s.captureFps;
+  const v = s.visible || {};
+  $('v-stats').checked = v.stats !== false; $('v-build').checked = v.build !== false; $('v-call').checked = v.call !== false;
 }
 load();
 
@@ -20,6 +22,10 @@ $('voice').onchange = (e) => set({ voice: e.target.checked });
 $('ghosts').onchange = (e) => set({ showGhosts: e.target.checked });
 $('hidecap').onchange = (e) => set({ hideFromCapture: e.target.checked });
 $('fps').onchange = (e) => set({ captureFps: Math.max(2, Math.min(15, +e.target.value || 5)) });
+$('edit-layout').onclick = () => hj.invoke('layout:edit');
+$('reset-layout').onclick = () => hj.invoke('layout:reset');
+hj.on('editMode', (on) => { $('edit-layout').textContent = on ? 'Done' : 'Edit overlay layout'; $('edit-layout').style.background = on ? '#2f9e5b' : ''; });
+for (const k of ['stats', 'build', 'call']) $('v-' + k).onchange = (e) => hj.invoke('layout:visible', { [k]: e.target.checked });
 $('prev-screen').onclick = () => hj.invoke('preview:screen');
 $('test-open').onclick = async () => { const p = await hj.invoke('test:open'); if (p) log('Testing on ' + p); };
 $('test-stop').onclick = () => hj.invoke('test:stop');
@@ -37,6 +43,7 @@ hj.on('state', (s) => {
   const m = s.minimap;
   if (m) {
     const waves = Object.values(m.waves).map((w) => `${w.lane}: ${w.state} (${w.allyCount} vs ${w.enemyCount})`).join(' · ');
+    const wv = (w) => `${w.lane}: ${w.state}`;
     $('info').innerHTML = `Enemies visible: ${m.visibleEnemies.length} · ghosts: ${m.ghosts.length} · you: ${m.me ? `${m.me.x.toFixed(2)}, ${m.me.y.toFixed(2)} (${m.me.src})` : '?'}<br>Waves — ${waves}`;
   }
 });

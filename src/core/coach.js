@@ -4,13 +4,18 @@
  * Every threshold lives in CONFIG so it can be tuned.
  */
 const { zoneOf, relProgress, spotsFor, dist, OBJECTIVES } = require('./mapgeo');
+const { nextArrivals } = require('./waveclock');
 
 const CONFIG = {
   showSeconds: 6,
   minGap: 25,             // seconds between any two non-urgent calls
   cooldown: {             // seconds before the same kind of call can repeat
     jungler: 20, spotted: 45, unseen: 75, push: 45, take: 45, group: 120,
+    back: 60, oppback: 90, cannon: 90, holdback: 90, spike: 20, level2: 9999, freeze: 150, behind: 180, slowpush: 120,
   },
+  firstBackGold: 1100,     // first back: a real component, not a walk
+  backGold: 1300,
+  laningUntil: 840,        // 14:00 — plates fall, lanes break up
   junglerNearRadius: 0.22,
   junglerNearAge: 4,
   spottedFarDist: 0.45,
@@ -27,7 +32,7 @@ class Coach {
   constructor(cfg) {
     this.cfg = Object.assign({}, CONFIG, cfg || {});
     this.cfg.cooldown = Object.assign({}, CONFIG.cooldown, (cfg || {}).cooldown || {});
-    this.last = {}; this.current = null; this.lastAny = -1e9; this.prevJgAge = null;
+    this.last = {}; this.current = null; this.lastAny = -1e9; this.prevJgAge = null; this.spikes = new Set();
   }
 
   // st: stats.compute() output; mm: { me:{x,y}|null, visibleEnemies:[{champ,x,y}], ghosts:[{champ,x,y,age}] }
@@ -43,6 +48,7 @@ class Coach {
     const zone = myPos ? zoneOf(myPos) : null;
     const lane = zone && LANE_NAME[zone] ? zone : me.lane;
     const prog = myPos && lane ? relProgress(lane, myPos, st.myTeam) : null;
+    const wave = mm && mm.waves && lane ? mm.waves[lane] : null;
     const jg = st.enemyJungler;
     const jgTrack = jg && !jg.isDead && mm ? findTrack(mm, jg.champKey) : null;
     const jgAge = jgTrack ? jgTrack.age : null;           // 0 = visible now
@@ -78,6 +84,67 @@ class Coach {
         add('take', 85, `Take ${name} — ${st.enemiesDead} enemies dead`, { level: 'go', spot: OBJECTIVES[key] });
       } else if (!o.alive && o.in <= 45 && o.in > 5 && near) {
         add('group', 65, `${name} in ${fmt(o.in)} — get there`, { level: 'info', spot: OBJECTIVES[key] });
+      }
+    }
+
+    // ---------- Laning (wave management + recall timing) ----------
+    const laner = ['TOP', 'MIDDLE', 'BOTTOM', 'UTILITY'].includes(me.role) && me.lane;
+    const t = st.gameTime;
+    const opp = st.opp;
+    const ws = wave ? wave.state : 'unknown';
+    if (laner && lane === me.lane) {
+      const backGold = me.itemGold < 600 ? c.firstBackGold : c.backGold;
+      const next = nextArrivals(t, lane, 2);
+      const cannonSoon = next.find((w) => w.cannon && w.arrive - t <= 30);
+      const oppTrack = opp && mm ? findTrack(mm, opp.champKey) : null;
+      const enemyBase = st.myTeam === 'CHAOS' ? 'BLUE_BASE' : 'RED_BASE';
+
+      // level 2 race (once)
+      if (t >= 40 && t <= 75 && me.level === 1) {
+        add('level2', 50, me.lane === 'BOT' ? 'Level 2 = first wave + 3 melee. Push to hit it first, then trade' : 'Level 2 = first wave + 1 melee. Push to hit it first, then trade', { level: 'info' });
+      }
+      // level spikes vs lane opponent (one call per milestone)
+      if (opp && !opp.isDead) {
+        for (const L of [2, 3, 6, 11]) {
+          const tag = 'L' + L;
+          if (this.spikes.has(tag)) continue;
+          if (opp.level >= L && me.level < L) { this.spikes.add(tag); add('spike', 72, `${opp.champ} hit ${L} first — respect the all-in, back off`, { level: 'warn' }); break; }
+          if (me.level >= L && opp.level < L) { this.spikes.add(tag); if (L === 2 || L === 6) add('spike', 72, `You hit ${L} first — trade now`, { level: 'go' }); break; }
+        }
+      }
+      // opponent recalled → crash and back / take plates
+      if (oppTrack && oppTrack.age === 0 && zoneOf(oppTrack) === enemyBase && !opp.isDead) {
+        add('oppback', 78, me.gold >= backGold - 300 ? `${opp.champ} backed — crash this wave, then back too` : t < c.laningUntil ? `${opp.champ} backed — crash the wave and hit plates` : `${opp.champ} backed — crash the wave`, { level: 'go' });
+      }
+      // wave crashed on their tower → recall window
+      if (ws === 'crashing' && (me.gold >= backGold || me.hpPct < 0.5)) {
+        add('back', 75, `Wave crashed — back now (${me.gold.toLocaleString()}g)`, { level: 'go' });
+      }
+      // enemy wave on my tower: don't throw it away
+      if ((ws === 'crashed-on-us' || ws === 'pushed') && me.hpPct < 0.45 && me.hpPct >= 0.2) {
+        add('holdback', 58, 'Enemy wave on your tower — last-hit it under tower before you back', { level: 'warn' });
+      }
+      // cannon wave coming: shove it, then back
+      if (cannonSoon && me.gold >= backGold - 200 && ws !== 'crashed-on-us' && t < 1500) {
+        add('cannon', 55, 'Cannon wave next — shove it into their tower, then back', { level: 'info' });
+      }
+      // lane state
+      if (opp && t < c.laningUntil && t > 180) {
+        const csLead = me.cs - opp.cs, lvlLead = me.level - opp.level;
+        if ((csLead >= 12 || lvlLead >= 1) && (ws === 'pushed' || ws === 'even') && wave && wave.clash != null && wave.clash < 0.48) {
+          add('freeze', 45, "You're ahead — freeze outside your tower, only last-hit", { level: 'info' });
+        } else if (csLead <= -15 || lvlLead <= -2) {
+          add('behind', 40, 'Behind in lane — let the wave come to you and farm safely', { level: 'info' });
+        }
+      }
+      // slow push into an objective
+      const objs = st.objectives || {};
+      for (const key of lane === 'BOT' ? ['dragon'] : lane === 'TOP' ? ['grubs', 'herald', 'baron'] : ['dragon', 'baron']) {
+        const o = objs[key];
+        if (o && !o.alive && o.in > 60 && o.in <= 100 && ws !== 'crashed-on-us') {
+          add('slowpush', 50, `${OBJECTIVES[key].name} in ${fmt(o.in)} — slow push now so the wave crashes as it spawns`, { level: 'info' });
+          break;
+        }
       }
     }
 

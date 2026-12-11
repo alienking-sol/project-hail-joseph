@@ -52,7 +52,7 @@ function overlayLayout() {
   const m = settings.data.minimap;
   return {
     minimap: { x: m.x / s, y: m.y / s, size: m.size / s },
-    panels: settings.data.panels, edit: editMode,
+    panels: settings.data.panels, edit: editMode, visible: settings.data.visible || {},
     showGhosts: settings.data.showGhosts, showWaves: settings.data.showWaves, voice: settings.data.voice,
   };
 }
@@ -89,14 +89,40 @@ function wireLiveClient() {
       const ic = await icons.forTeams(engine.st).catch(() => null);
       if (ic) capture.webContents.send('capture:icons', ic);
     }
+    const [champData, itemJson] = await Promise.all([icons.champData().catch(() => ({})), icons.itemData().catch(() => null)]);
+    if (itemJson) engine.setGameData({ champData, itemJson });
+    else if (process.env.HJ_DD_FIXTURE) engine.setGameData(require(process.env.HJ_DD_FIXTURE)); // dev only
   });
   live.on('data', (data) => { engine.onLiveData(data); engine.markLiveDataTime(now()); });
   live.on('gameend', () => { if (!testMode) { stopCapture(); setOverlayVisible(false); } engine.reset(); });
   live.start();
 }
 
+const sentIcons = new Set();
+function sendItemIcons(build) {
+  if (!build) return;
+  const missing = build.items.map((i) => i.id).filter((id) => !sentIcons.has(id));
+  if (!missing.length) return;
+  missing.forEach((id) => sentIcons.add(id));
+  Promise.all(missing.map(async (id) => [id, await icons.itemIcon(id)])).then((pairs) => {
+    const m = {};
+    for (const [id, url] of pairs) if (url) m[id] = url; else sentIcons.delete(id);
+    if (Object.keys(m).length) overlay.webContents.send('itemIcons', m);
+  });
+}
+
+function setEdit(on) {
+  editMode = on;
+  overlay.setIgnoreMouseEvents(!editMode, { forward: true });
+  overlay.setFocusable(editMode);
+  if (editMode) overlay.showInactive(); else if (!live.inGame || overlayHidden) overlay.hide();
+  sendLayout();
+  if (control && !control.isDestroyed()) control.webContents.send('editMode', editMode);
+}
+
 function tick() {
   const st = engine.state(now());
+  sendItemIcons(st.build);
   if (overlay && overlay.isVisible()) overlay.webContents.send('state', st);
   if (control && !control.isDestroyed()) control.webContents.send('state', Object.assign({ inGame: live.inGame, testMode, captureRunning }, st));
   if (st.call && st.call.at !== lastCallAt) {
@@ -120,6 +146,9 @@ function wireIpc() {
     return settings.data;
   });
   ipcMain.handle('panels:set', (_e, panels) => { settings.set({ panels }); return true; });
+  ipcMain.handle('layout:edit', (_e, on) => { setEdit(on == null ? !editMode : !!on); return editMode; });
+  ipcMain.handle('layout:reset', () => { settings.set({ panels: { stats: { x: 24, y: 160 }, call: { x: null, y: 110 }, build: { x: null, y: null } } }); sendLayout(); return true; });
+  ipcMain.handle('layout:visible', (_e, v) => { settings.set({ visible: Object.assign({}, settings.data.visible, v) }); sendLayout(); return settings.data.visible; });
 
   ipcMain.handle('test:open', async () => {
     const r = await dialog.showOpenDialog(control, { title: 'Pick a League recording', filters: [{ name: 'Video', extensions: ['mp4', 'mkv', 'webm', 'mov'] }], properties: ['openFile'] });
@@ -134,13 +163,7 @@ function wireIpc() {
 }
 
 function wireShortcuts() {
-  globalShortcut.register('CommandOrControl+Shift+L', () => {
-    editMode = !editMode;
-    overlay.setIgnoreMouseEvents(!editMode, { forward: true });
-    overlay.setFocusable(editMode);
-    if (editMode) overlay.showInactive();
-    sendLayout();
-  });
+  globalShortcut.register('CommandOrControl+Shift+L', () => setEdit(!editMode));
   globalShortcut.register('CommandOrControl+Shift+H', () => { overlayHidden = !overlayHidden; setOverlayVisible(live.inGame || editMode); });
 }
 
@@ -175,6 +198,7 @@ app.whenReady().then(() => {
       startCapture({ mode: 'video', videoPath: process.env.HJ_TEST_VIDEO, preview: true });
     });
   }
+  if (process.env.HJ_EDIT) setTimeout(() => setEdit(true), 1500);
   if (process.env.HJ_SHOT) {
     setTimeout(async () => {
       const img = await control.webContents.capturePage();

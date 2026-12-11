@@ -23,7 +23,8 @@ const DEFAULTS = {
   showWaves: true,
   ghostMaxAge: 45,
   csTarget: {},
-  panels: { stats: { x: 24, y: 160 }, call: { x: null, y: 110 } },
+  panels: { stats: { x: 24, y: 160 }, call: { x: null, y: 110 }, build: { x: null, y: null } },
+  visible: { stats: true, build: true, call: true },
   coach: {},
 };
 

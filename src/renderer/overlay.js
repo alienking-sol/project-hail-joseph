@@ -1,5 +1,8 @@
 /* In-game overlay: stats panel, coach call banner, minimap layer. */
 let layout = null;
+let icons = {};          // itemId -> data URL
+let lastState = null;
+hj.on('itemIcons', (m) => { Object.assign(icons, m); if (lastState) render(lastState); });
 const $ = (id) => document.getElementById(id);
 const mm = $('mm');
 const mctx = mm.getContext('2d');
@@ -15,17 +18,29 @@ hj.on('layout', (l) => {
   mm.style.left = l.minimap.x + 'px'; mm.style.top = l.minimap.y + 'px';
   mm.style.width = l.minimap.size + 'px'; mm.style.height = l.minimap.size + 'px';
   mm.width = Math.round(l.minimap.size * dpr); mm.height = Math.round(l.minimap.size * dpr);
-  placePanel('stats'); placePanel('call');
+  for (const n of ['stats', 'call', 'build']) {
+    placePanel(n);
+    const el = document.querySelector(`[data-panel="${n}"]`);
+    el.dataset.off = layout.visible && layout.visible[n] === false ? '1' : '';
+  }
+  if (l.edit && !(lastState && lastState.stats)) render(DEMO);
+  else if (lastState) render(lastState);
 });
 
 function placePanel(name) {
   const el = document.querySelector(`[data-panel="${name}"]`);
-  const p = (layout.panels || {})[name] || {};
-  if (p.x != null) { el.style.left = p.x + 'px'; if (name === 'call') el.style.transform = 'none'; }
+  let p = (layout.panels || {})[name] || {};
+  if (name === 'build' && p.x == null) {
+    // default: right side, just above the minimap
+    const m = layout.minimap;
+    p = { x: Math.round(m.x + m.size - 300), y: Math.round(m.y - 270) };
+  }
+  el.style.transform = name === 'call' && p.x == null ? 'translateX(-50%)' : 'none';
+  el.style.left = p.x != null ? p.x + 'px' : name === 'call' ? '50%' : '24px';
   if (p.y != null) el.style.top = p.y + 'px';
 }
 
-hj.on('state', render);
+hj.on('state', (s) => { lastState = s; if (layout && layout.edit && !s.stats) render(DEMO); else render(s); });
 hj.on('speak', (text) => {
   try { const u = new SpeechSynthesisUtterance(text.replace(/—/g, ',')); u.rate = 1.1; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) {}
 });
@@ -43,13 +58,17 @@ function render(s) {
     $('s-kp').textContent = `KP ${Math.round(me.kp * 100)}%`;
   }
 
+  renderBuild(s.build);
+
   const callEl = $('call');
   if (s.call) {
     callEl.className = `panel call lvl-${s.call.level || 'info'}`;
     callEl.querySelector('.tag').textContent = s.call.kind;
     callEl.querySelector('.text').textContent = s.call.text;
     if (layout && layout.panels.call && layout.panels.call.x != null) callEl.style.transform = 'none';
+    else callEl.style.transform = 'translateX(-50%)';
   } else if (!document.body.classList.contains('edit')) callEl.className = 'panel call hidden';
+  for (const el of document.querySelectorAll('[data-panel]')) el.classList.toggle('off', !!el.dataset.off);
 
   drawMinimap(s);
 }
@@ -111,3 +130,43 @@ document.addEventListener('mouseup', () => {
   hj.invoke('panels:set', layout.panels);
   drag = null;
 });
+
+const CLS_NAME = { MARKSMAN: 'Marksman', MAGE: 'Mage', AP_ASSASSIN: 'AP assassin', AD_ASSASSIN: 'AD assassin', BRUISER: 'Bruiser',
+  AP_BRUISER: 'AP bruiser', AP_ONHIT: 'AP on-hit', TANK: 'Tank', ENCHANTER: 'Enchanter' };
+
+let lastBuildKey = '';
+function renderBuild(b) {
+  const el = $('build');
+  if (!b) { el.classList.toggle('hidden', !(layout && layout.edit)); return; }
+  el.classList.remove('hidden');
+  const c = b.comp;
+  $('b-cls').textContent = CLS_NAME[b.cls] || '';
+  $('b-ad').style.width = c.adPct + '%'; $('b-ap').style.width = c.apPct + '%';
+  $('b-adt').textContent = `AD ${c.adPct}%`; $('b-apt').textContent = `AP ${c.apPct}%`;
+  const tags = [`CC ${c.ccLevel.toLowerCase()}`];
+  if (c.healers) tags.push(`${c.healers} heal`);
+  if (c.tanks) tags.push(`${c.tanks} tank${c.tanks > 1 ? 's' : ''}`);
+  $('b-tags').textContent = tags.join(' · ');
+  const key = JSON.stringify(b.items.map((i) => [i.id, i.owned, i.reason])) + Object.keys(icons).length;
+  if (key === lastBuildKey) return;
+  lastBuildKey = key;
+  $('b-items').innerHTML = b.items.map((i) => {
+    const sit = i.reason !== 'core' && i.reason !== 'boots' && i.reason !== 'flex';
+    const img = icons[i.id] ? `<img src="${icons[i.id]}" title="${esc(i.name)}">` : `<div class="ph" title="${esc(i.name)}"></div>`;
+    return `<div class="it${i.owned ? ' owned' : ''}${sit ? ' sit' : ''}">${img}<div class="why">${esc(shortWhy(i))}</div></div>`;
+  }).join('');
+}
+function shortWhy(i) {
+  if (i.reason === 'core' || i.reason === 'flex' || i.reason === 'boots') return i.name.replace(/'s\b/, '').split(/[ ,]/)[0];
+  return i.reason.replace('anti-heal · ', 'anti-heal ').replace(' champs', '');
+}
+function esc(s) { return String(s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch])); }
+
+const DEMO = {
+  stats: { gameTime: 512, me: { csPerMin: 7.4, cs: 63, csTarget: 8, role: 'TOP', gpm: 402, gpmNow: 431, kills: 3, deaths: 1, assists: 2, kp: 0.55 } },
+  minimap: null,
+  call: { kind: 'back', text: 'Wave crashed — back now (1,350g)', level: 'go' },
+  build: { cls: 'AP_ONHIT', comp: { adPct: 68, apPct: 32, ccLevel: 'Medium', healers: 2, tanks: 1 }, items: [
+    { id: 1, name: "Nashor's Tooth", reason: 'core' }, { id: 2, name: 'Riftmaker', reason: 'core' }, { id: 3, name: "Berserker's Greaves", reason: 'boots' },
+    { id: 4, name: 'Morellonomicon', reason: 'anti-heal · 2 healers' }, { id: 5, name: "Zhonya's Hourglass", reason: 'vs 68% AD' }, { id: 6, name: "Rabadon's Deathcap", reason: 'core' }] },
+};
