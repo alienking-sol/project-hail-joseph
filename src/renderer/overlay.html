@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>overlay</title>
+<link rel="stylesheet" href="overlay.css">
+</head>
+<body>
+  <div id="call" class="panel call hidden" data-panel="call"><span class="tag"></span><span class="text"></span></div>
+
+  <div id="stats" class="panel stats" data-panel="stats">
+    <div class="row head"><span id="s-time">0:00</span><span id="s-champ"></span></div>
+    <div class="grid">
+      <div class="k">CS</div><div class="v"><b id="s-cs">0</b> <span id="s-csm" class="dim">0.0/m</span> <span id="s-cst" class="dim"></span></div>
+      <div class="k">Gold</div><div class="v"><b id="s-gold">0</b> <span id="s-gpm" class="dim">0/m</span></div>
+      <div class="k">KDA</div><div class="v"><b id="s-kda">0/0/0</b> <span id="s-kp" class="dim">KP 0%</span></div>
+      <div class="k">Vision</div><div class="v"><b id="s-vis">0</b> <span id="s-cw" class="dim"></span></div>
+      <div class="k">vs opp</div><div class="v" id="s-opp">–</div>
+      <div class="k">Team</div><div class="v" id="s-team">–</div>
+      <div class="k">Map</div><div class="v" id="s-map">–</div>
+    </div>
+    <div id="s-obj" class="obj"></div>
+  </div>
+
+  <canvas id="mm"></canvas>
+  <div id="edit-hint" class="hidden">Edit mode — drag panels. Ctrl+Shift+L to lock.</div>
+<script src="overlay.js"></script>
+</body>
+</html>

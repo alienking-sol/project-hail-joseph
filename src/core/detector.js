@@ -1,0 +1,223 @@
+/*
+ * Minimap detector. Pure JS, no dependencies: runs in the Electron capture
+ * window and in Node tests.
+ *
+ * Input: an RGBA buffer of the minimap map area, already cropped and resized
+ * to a square of `size` px (default 320). Positions are returned normalised
+ * 0..1 with (0,0) = top-left of the map and (1,1) = bottom-right.
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.HJDetector = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  const DEFAULTS = {
+    size: 320,
+    ringRadius: 14,        // champion icon ring radius at size=320
+    ringSamples: 48,
+    enemyRingMin: 0.45,    // fraction of the ring that must be red
+    allyRingMin: 0.5,
+    minionMinArea: 3,
+    minionMaxArea: 40,
+    minionMaxSide: 8,
+    cameraMinRun: 0.10,    // white run length, fraction of size
+  };
+
+  // Pixel classes
+  const NONE = 0, RED = 1, BLUE = 2, WHITE = 3;
+
+  function classify(rgba, n) {
+    const cls = new Uint8Array(n * n);
+    for (let i = 0, p = 0; i < n * n; i++, p += 4) {
+      const r = rgba[p], g = rgba[p + 1], b = rgba[p + 2];
+      const mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+      const mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+      const s = mx === 0 ? 0 : (mx - mn) / mx;
+      if (mx === r && s > 0.55 && mx > 150 && g < 0.45 * r + 25) cls[i] = RED;
+      else if (mx === b && s > 0.40 && mx > 150 && r < 0.6 * b) cls[i] = BLUE;
+      else if (mn > 225 && s < 0.12) cls[i] = WHITE;
+    }
+    return cls;
+  }
+
+  function integral(cls, n, val) {
+    const I = new Int32Array((n + 1) * (n + 1));
+    for (let y = 0; y < n; y++) {
+      let row = 0;
+      for (let x = 0; x < n; x++) {
+        row += cls[y * n + x] === val ? 1 : 0;
+        I[(y + 1) * (n + 1) + x + 1] = I[y * (n + 1) + x + 1] + row;
+      }
+    }
+    return I;
+  }
+  function boxSum(I, n, x0, y0, x1, y1) {
+    x0 = Math.max(0, x0); y0 = Math.max(0, y0);
+    x1 = Math.min(n, x1); y1 = Math.min(n, y1);
+    if (x1 <= x0 || y1 <= y0) return 0;
+    const w = n + 1;
+    return I[y1 * w + x1] - I[y0 * w + x1] - I[y1 * w + x0] + I[y0 * w + x0];
+  }
+
+  function findRings(cls, n, val, o) {
+    const R = o.ringRadius, K = o.ringSamples;
+    const offs = [];
+    for (let k = 0; k < K; k++) {
+      const a = (2 * Math.PI * k) / K;
+      const pts = [];
+      for (const r of [R - 1, R, R + 1]) pts.push([Math.round(r * Math.cos(a)), Math.round(r * Math.sin(a))]);
+      offs.push(pts);
+    }
+    const I = integral(cls, n, val);
+    const minPix = 0.25 * 2 * Math.PI * R;
+    const cands = [];
+    for (let cy = 2; cy < n - 2; cy++) {
+      for (let cx = 2; cx < n - 2; cx++) {
+        if (boxSum(I, n, cx - R - 2, cy - R - 2, cx + R + 3, cy + R + 3) < minPix) continue;
+        let hit = 0;
+        for (let k = 0; k < K; k++) {
+          const pts = offs[k];
+          for (let j = 0; j < 3; j++) {
+            const x = cx + pts[j][0], y = cy + pts[j][1];
+            if (x >= 0 && y >= 0 && x < n && y < n && cls[y * n + x] === val) { hit++; break; }
+          }
+        }
+        const score = hit / K;
+        if (score >= (val === RED ? o.enemyRingMin : o.allyRingMin)) cands.push({ cx, cy, score });
+      }
+    }
+    // non-max suppression
+    cands.sort((a, b) => b.score - a.score);
+    const out = [];
+    for (const c of cands) {
+      if (out.every((d) => (d.cx - c.cx) ** 2 + (d.cy - c.cy) ** 2 > R * R)) out.push(c);
+      if (out.length >= 5) break; // at most 5 per team
+    }
+    return out;
+  }
+
+  function findDots(cls, n, val, exclude, o, staticMask) {
+    const seen = new Uint8Array(n * n);
+    const dots = [];
+    const R2 = (o.ringRadius + 3) ** 2;
+    const stack = [];
+    for (let i = 0; i < n * n; i++) {
+      if (seen[i] || cls[i] !== val) continue;
+      let area = 0, sx = 0, sy = 0, x0 = n, y0 = n, x1 = 0, y1 = 0;
+      stack.push(i); seen[i] = 1;
+      while (stack.length) {
+        const j = stack.pop();
+        const x = j % n, y = (j / n) | 0;
+        area++; sx += x; sy += y;
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+        for (const d of [-1, 1, -n, n]) {
+          const k = j + d;
+          if (k < 0 || k >= n * n || seen[k] || cls[k] !== val) continue;
+          if ((d === -1 && x === 0) || (d === 1 && x === n - 1)) continue;
+          seen[k] = 1; stack.push(k);
+        }
+      }
+      if (area < o.minionMinArea || area > o.minionMaxArea) continue;
+      if (x1 - x0 + 1 > o.minionMaxSide || y1 - y0 + 1 > o.minionMaxSide) continue;
+      const cx = sx / area, cy = sy / area;
+      if (exclude.some((c) => (c.cx - cx) ** 2 + (c.cy - cy) ** 2 < R2)) continue;
+      if (staticMask && staticMask[Math.round(cy) * n + Math.round(cx)]) continue;
+      dots.push({ cx, cy });
+    }
+    return dots;
+  }
+
+  function findCamera(cls, n, o) {
+    const minRun = Math.round(o.cameraMinRun * n);
+    let x0 = n, y0 = n, x1 = -1, y1 = -1, found = false;
+    for (let y = 0; y < n; y++) {
+      let run = 0;
+      for (let x = 0; x <= n; x++) {
+        if (x < n && cls[y * n + x] === WHITE) run++;
+        else {
+          if (run >= minRun) {
+            found = true;
+            if (x - run < x0) x0 = x - run; if (x - 1 > x1) x1 = x - 1;
+            if (y < y0) y0 = y; if (y > y1) y1 = y;
+          }
+          run = 0;
+        }
+      }
+    }
+    for (let x = 0; x < n; x++) {
+      let run = 0;
+      for (let y = 0; y <= n; y++) {
+        if (y < n && cls[y * n + x] === WHITE) run++;
+        else {
+          if (run >= minRun) {
+            found = true;
+            if (y - run < y0) y0 = y - run; if (y - 1 > y1) y1 = y - 1;
+            if (x < x0) x0 = x; if (x > x1) x1 = x;
+          }
+          run = 0;
+        }
+      }
+    }
+    if (!found) return null;
+    return { x: (x0 + x1) / 2 / n, y: (y0 + y1) / 2 / n, w: (x1 - x0) / n, h: (y1 - y0) / n };
+  }
+
+  function detect(rgba, opts) {
+    const o = Object.assign({}, DEFAULTS, opts || {});
+    const n = o.size;
+    const cls = classify(rgba, n);
+    const enemies = findRings(cls, n, RED, o);
+    const allies = findRings(cls, n, BLUE, o);
+    const champs = enemies.concat(allies);
+    const sm = o.staticMask || null;
+    const enemyMinions = findDots(cls, n, RED, champs, o, sm);
+    const allyMinions = findDots(cls, n, BLUE, champs, o, sm);
+    const norm = (c) => ({ x: c.cx / n, y: c.cy / n, score: c.score });
+    return {
+      enemies: enemies.map(norm),
+      allies: allies.map(norm),
+      enemyMinions: enemyMinions.map(norm),
+      allyMinions: allyMinions.map(norm),
+      camera: findCamera(cls, n, o),
+      cls,
+    };
+  }
+
+  /*
+   * Structures (turrets, inhibitors, nexus) are red/blue icons that never
+   * move. We learn them over time: any pixel that is red/blue in most recent
+   * frames is "static" and ignored by the minion-dot finder. Minions move, so
+   * they never become static. Dilated by 2px to cover icon edges.
+   */
+  class StaticMask {
+    constructor(n, opts) {
+      opts = opts || {};
+      this.n = n;
+      this.decay = opts.decay || 0.97;     // ~30 samples memory
+      this.threshold = opts.threshold || 0.6;
+      this.acc = new Float32Array(n * n);
+      this.samples = 0;
+      this.mask = new Uint8Array(n * n);
+    }
+    update(cls) {
+      const n = this.n, a = this.acc, d = this.decay;
+      for (let i = 0; i < n * n; i++) a[i] = a[i] * d + (cls[i] === RED || cls[i] === BLUE ? 1 - d : 0);
+      this.samples++;
+      // normalise for warm-up: expected max after k samples is 1 - d^k
+      const norm = 1 - Math.pow(d, this.samples);
+      const t = this.threshold * norm;
+      const m = this.mask;
+      m.fill(0);
+      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+        if (a[y * n + x] < t) continue;
+        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+          const xx = x + dx, yy = y + dy;
+          if (xx >= 0 && yy >= 0 && xx < n && yy < n) m[yy * n + xx] = 1;
+        }
+      }
+      return m;
+    }
+    ready() { return this.samples >= 5; }
+  }
+
+  return { detect, classify, StaticMask, DEFAULTS, RED, BLUE, WHITE };
+});

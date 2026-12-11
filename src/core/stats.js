@@ -1,0 +1,123 @@
+/*
+ * Turns Riot's Live Client Data API payload (/liveclientdata/allgamedata)
+ * into the numbers the overlay shows and the coach uses.
+ */
+
+// Objective spawn rules (seconds). Riot changes these between seasons:
+// check the current patch notes and edit here if they drift.
+const OBJECTIVE_RULES = {
+  dragon: { first: 300, respawn: 300, event: 'DragonKill' },
+  grubs: { first: 480, respawn: null, event: 'HordeKill', until: 885 },
+  herald: { first: 900, respawn: null, event: 'HeraldKill', until: 1185 },
+  baron: { first: 1200, respawn: 360, event: 'BaronKill' },
+};
+
+const DEFAULT_CS_TARGET = { TOP: 8, MIDDLE: 8, BOTTOM: 8.5, JUNGLE: 6, UTILITY: 1.2, '': 7 };
+
+function nameOf(p) {
+  return p.riotId || (p.riotIdGameName ? `${p.riotIdGameName}#${p.riotIdTagLine}` : p.summonerName);
+}
+
+function champKey(p) {
+  // rawChampionName looks like "game_character_displayname_Kaisa"
+  const raw = p.rawChampionName || '';
+  const m = raw.match(/displayname_(.+)$/);
+  return m ? m[1] : (p.championName || '').replace(/[^A-Za-z]/g, '');
+}
+
+function itemGold(p) {
+  return (p.items || []).reduce((s, it) => s + (it.price || 0) * (it.count || 1), 0);
+}
+
+function hasSmite(p) {
+  const s = p.summonerSpells || {};
+  return [s.summonerSpellOne, s.summonerSpellTwo].some((x) => x && /smite/i.test(x.displayName || x.rawDisplayName || ''));
+}
+
+function roleOf(p) {
+  if (p.position) return p.position;
+  if (hasSmite(p)) return 'JUNGLE';
+  return '';
+}
+
+const ROLE_TO_LANE = { TOP: 'TOP', MIDDLE: 'MID', BOTTOM: 'BOT', UTILITY: 'BOT', JUNGLE: null, '': null };
+
+function objectiveTimers(gameTime, events) {
+  const out = {};
+  for (const [key, r] of Object.entries(OBJECTIVE_RULES)) {
+    const kills = events.filter((e) => e.EventName === r.event);
+    let next;
+    if (r.until && gameTime > r.until) { next = null; }
+    else if (!kills.length) next = r.first;
+    else if (r.respawn == null) next = null; // one-time objective (simplified)
+    else next = kills[kills.length - 1].EventTime + r.respawn;
+    if (key === 'dragon' && events.some((e) => e.EventName === 'DragonKill' && /elder/i.test(e.DragonType || ''))) {
+      // after Elder, Elder respawns every 6 min
+      const last = kills[kills.length - 1];
+      next = last.EventTime + 360;
+    }
+    out[key] = next == null ? null : { spawnAt: next, in: Math.max(0, next - gameTime), alive: next <= gameTime };
+  }
+  return out;
+}
+
+function compute(data, settings) {
+  settings = settings || {};
+  const t = data.gameData ? data.gameData.gameTime : 0;
+  const min = Math.max(t / 60, 0.25);
+  const ap = data.activePlayer || {};
+  const players = data.allPlayers || [];
+  const events = (data.events && data.events.Events) || [];
+  const myName = nameOf(ap) || ap.summonerName;
+  const me = players.find((p) => nameOf(p) === myName || p.summonerName === ap.summonerName) || players[0];
+  if (!me) return null;
+  const myTeam = me.team;
+  const allies = players.filter((p) => p.team === myTeam);
+  const enemies = players.filter((p) => p.team !== myTeam);
+  const role = roleOf(me);
+  const opp = role ? enemies.find((p) => roleOf(p) === role) : null;
+
+  const sc = me.scores || {};
+  const teamKills = allies.reduce((s, p) => s + ((p.scores || {}).kills || 0), 0);
+  const cs = sc.creepScore || 0;
+  const target = (settings.csTarget && settings.csTarget[role]) || DEFAULT_CS_TARGET[role] || 7;
+  const myItems = itemGold(me);
+  const gold = ap.currentGold || 0;
+  const earned = myItems + gold; // approximation: ignores sold items and consumables used
+  const cstats = ap.championStats || {};
+
+  const allyGold = allies.reduce((s, p) => s + itemGold(p), 0);
+  const enemyGold = enemies.reduce((s, p) => s + itemGold(p), 0);
+
+  const enemyJungler = enemies.find((p) => roleOf(p) === 'JUNGLE') || null;
+
+  return {
+    gameTime: t,
+    myTeam,
+    me: {
+      name: myName, champ: me.championName, champKey: champKey(me), role, lane: ROLE_TO_LANE[role] || null,
+      level: me.level, isDead: me.isDead, respawn: me.respawnTimer,
+      hpPct: cstats.maxHealth ? cstats.currentHealth / cstats.maxHealth : 1,
+      gold, earned, gpm: earned / min, itemGold: myItems,
+      cs, csPerMin: cs / min, csTarget: target, csTargetNow: Math.round(target * Math.max(0, t - 65) / 60),
+      kills: sc.kills || 0, deaths: sc.deaths || 0, assists: sc.assists || 0,
+      kp: teamKills ? ((sc.kills || 0) + (sc.assists || 0)) / teamKills : 0,
+      vision: sc.wardScore || 0,
+      hasControlWard: (me.items || []).some((i) => i.itemID === 2055),
+    },
+    opp: opp ? {
+      champ: opp.championName, champKey: champKey(opp), level: opp.level, isDead: opp.isDead, respawn: opp.respawnTimer,
+      cs: (opp.scores || {}).creepScore || 0, itemGold: itemGold(opp),
+    } : null,
+    allies: allies.map((p) => ({ champ: p.championName, champKey: champKey(p), role: roleOf(p), isDead: p.isDead, respawn: p.respawnTimer, level: p.level })),
+    enemies: enemies.map((p) => ({ champ: p.championName, champKey: champKey(p), role: roleOf(p), isDead: p.isDead, respawn: p.respawnTimer, level: p.level, itemGold: itemGold(p) })),
+    enemyJungler: enemyJungler ? { champ: enemyJungler.championName, champKey: champKey(enemyJungler), isDead: enemyJungler.isDead } : null,
+    teamGoldDiff: allyGold - enemyGold,
+    enemiesDead: enemies.filter((p) => p.isDead).length,
+    alliesDead: allies.filter((p) => p.isDead).length,
+    objectives: objectiveTimers(t, events),
+    gameMode: data.gameData ? data.gameData.gameMode : '',
+  };
+}
+
+module.exports = { compute, objectiveTimers, champKey, itemGold, roleOf, OBJECTIVE_RULES };

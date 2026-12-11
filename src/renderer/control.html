@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Project Hail Joseph</title>
+<style>
+  body { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; background: #0f141c; color: #e6ebf2; font-size: 13.5px; }
+  header { padding: 14px 20px; border-bottom: 1px solid #222b38; display: flex; align-items: center; gap: 14px; }
+  header h1 { font-size: 17px; margin: 0; }
+  .pill { padding: 3px 10px; border-radius: 99px; background: #222b38; font-size: 12px; }
+  .pill.on { background: #1f5130; color: #b7f5c8; }
+  main { display: grid; grid-template-columns: 340px 1fr; gap: 18px; padding: 18px 20px; }
+  section { background: #151c27; border: 1px solid #222b38; border-radius: 10px; padding: 14px; margin-bottom: 14px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: #8b97a8; margin: 0 0 10px; }
+  label { display: flex; justify-content: space-between; align-items: center; margin: 6px 0; gap: 8px; }
+  input[type=number] { width: 80px; background: #0f141c; color: #e6ebf2; border: 1px solid #2c3748; border-radius: 5px; padding: 4px 6px; }
+  button { background: #2b6cb0; color: white; border: 0; border-radius: 6px; padding: 7px 12px; cursor: pointer; font-size: 13px; }
+  button.sec { background: #2c3748; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  #preview { width: 480px; height: 480px; background: #000; border-radius: 6px; display: block; }
+  #call { font-size: 18px; font-weight: 600; min-height: 26px; margin: 10px 0; }
+  #info { color: #8b97a8; font-size: 12.5px; line-height: 1.6; }
+  #log { font-family: Consolas, monospace; font-size: 12px; color: #ffb4a8; max-height: 90px; overflow: auto; white-space: pre-wrap; }
+  .hint { color: #8b97a8; font-size: 12px; line-height: 1.5; }
+  kbd { background: #2c3748; border-radius: 4px; padding: 1px 5px; font-size: 11.5px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Project Hail Joseph</h1>
+  <span id="st-game" class="pill">Waiting for a game</span>
+  <span id="st-cap" class="pill">Capture off</span>
+</header>
+<main>
+  <div>
+    <section>
+      <h2>Minimap position (screen pixels)</h2>
+      <label>X <input id="mx" type="number"></label>
+      <label>Y <input id="my" type="number"></label>
+      <label>Size <input id="ms" type="number"></label>
+      <div class="row">
+        <button id="save-mm">Save</button>
+        <button id="reset-mm" class="sec">Reset to default</button>
+      </div>
+      <p class="hint">The preview should show only the map, edge to edge. Nudge X/Y/Size until the map's black border just touches the preview's edges.</p>
+    </section>
+    <section>
+      <h2>Coach</h2>
+      <label>Coaching calls <input id="calls" type="checkbox"></label>
+      <label>Voice calls <input id="voice" type="checkbox"></label>
+      <label>Enemy last-seen markers <input id="ghosts" type="checkbox"></label>
+      <label>Hide overlay from capture/OBS <input id="hidecap" type="checkbox"></label>
+      <label>Capture FPS <input id="fps" type="number" min="2" max="15"></label>
+    </section>
+    <section>
+      <h2>Test</h2>
+      <div class="row">
+        <button id="prev-screen" class="sec">Preview my screen</button>
+        <button id="test-open">Test on a recording…</button>
+        <button id="test-stop" class="sec">Stop test</button>
+      </div>
+      <p class="hint"><kbd>Ctrl+Shift+L</kbd> move overlay panels · <kbd>Ctrl+Shift+H</kbd> hide/show overlay<br>Play in <b>Borderless</b> mode so the overlay can sit on top of the game.</p>
+    </section>
+  </div>
+  <div>
+    <section>
+      <h2>Minimap reader</h2>
+      <canvas id="preview" width="480" height="480"></canvas>
+      <div id="call"></div>
+      <div id="info"></div>
+      <div id="log"></div>
+    </section>
+  </div>
+</main>
+<script src="control.js"></script>
+</body>
+</html>

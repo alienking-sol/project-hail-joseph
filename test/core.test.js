@@ -1,0 +1,132 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+const { PNG } = require('pngjs');
+const D = require('../src/core/detector');
+const stats = require('../src/core/stats');
+const { Coach } = require('../src/core/coach');
+const { EnemyTracker } = require('../src/core/tracker');
+const { zoneOf, relProgress } = require('../src/core/mapgeo');
+const { waveStates } = require('../src/core/waves');
+const { Engine } = require('../src/core/engine');
+const { game } = require('./fixtures/livegame');
+
+const png = (f) => PNG.sync.read(fs.readFileSync(path.join(__dirname, 'fixtures', f)));
+
+test('detector finds champion icons on a real minimap (Kayle game, ~0:20)', () => {
+  const im = png('minimap_kayle_1.png');
+  const r = D.detect(im.data, { size: im.width });
+  assert.strictEqual(r.enemies.length, 2);
+  assert.ok(r.allies.length >= 3 && r.allies.length <= 5, 'allies ' + r.allies.length);
+  // enemy in mid river and enemy bot near our Kayle
+  assert.ok(r.enemies.some((e) => Math.abs(e.x - 0.52) < 0.05 && Math.abs(e.y - 0.48) < 0.05), JSON.stringify(r.enemies));
+  assert.ok(r.enemies.some((e) => e.x > 0.8 && e.y > 0.8));
+  assert.ok(r.camera, 'camera box found');
+});
+
+test('static mask removes turret icons from minion dots', () => {
+  const a = png('minimap_kayle_1.png'), b = png('minimap_kayle_2.png');
+  const n = a.width;
+  const sm = new D.StaticMask(n);
+  for (let i = 0; i < 8; i++) sm.update(D.classify((i % 2 ? a : b).data, n));
+  const raw = D.detect(a.data, { size: n });
+  const masked = D.detect(a.data, { size: n, staticMask: sm.mask });
+  assert.ok(masked.allyMinions.length + masked.enemyMinions.length < raw.allyMinions.length + raw.enemyMinions.length);
+});
+
+test('map zones and lane progress', () => {
+  assert.strictEqual(zoneOf({ x: 0.05, y: 0.5 }), 'TOP');
+  assert.strictEqual(zoneOf({ x: 0.5, y: 0.95 }), 'BOT');
+  assert.strictEqual(zoneOf({ x: 0.5, y: 0.5 }), 'MID');
+  assert.ok(relProgress('MID', { x: 0.7, y: 0.3 }, 'ORDER') > 0.8);
+  assert.ok(relProgress('MID', { x: 0.7, y: 0.3 }, 'CHAOS') < 0.2);
+});
+
+test('waves: bigger ally wave deep in bot lane is crashing', () => {
+  const ally = [0.88, 0.89, 0.9, 0.91, 0.92].map((y) => ({ x: 0.91, y: 1 - y + 0.25 }));
+  const w = waveStates({ allyMinions: ally, enemyMinions: [] }, 'ORDER');
+  assert.strictEqual(w.BOT.allyCount, 5);
+  assert.ok(['crashing', 'pushing'].includes(w.BOT.state), w.BOT.state);
+});
+
+test('stats from live client payload', () => {
+  const st = stats.compute(game({ time: 600, cs: 70 }));
+  assert.strictEqual(st.me.champ, 'Kayle');
+  assert.strictEqual(st.me.role, 'TOP');
+  assert.strictEqual(st.opp.champ, 'Darius');
+  assert.strictEqual(st.enemyJungler.champKey, 'Khazix');
+  assert.ok(Math.abs(st.me.csPerMin - 7) < 0.01);
+  assert.strictEqual(st.objectives.dragon.in, 0);         // first dragon at 5:00, now 10:00
+  assert.strictEqual(st.objectives.baron.in, 600);
+});
+
+test('objective timers follow kill events', () => {
+  const st = stats.compute(game({ time: 700, events: [{ EventName: 'DragonKill', EventTime: 650, DragonType: 'Fire' }] }));
+  assert.strictEqual(Math.round(st.objectives.dragon.in), 250);
+});
+
+test('coach: lane opponent dead → push call', () => {
+  const st = stats.compute(game({ opp: { isDead: true, respawn: 25 } }));
+  const c = new Coach().evaluate(st, null, 100);
+  assert.strictEqual(c.kind, 'push');
+  assert.match(c.text, /Darius dead/);
+});
+
+test('coach: overextended with 3 missing → danger beats everything', () => {
+  const st = stats.compute(game({ opp: { isDead: true, respawn: 25 } }));
+  const mm = { me: { x: 0.25, y: 0.07 }, waves: {}, visibleEnemies: [{ x: 0.5, y: 0.5 }], ghosts: [] };
+  const c = new Coach().evaluate(st, mm, 100);
+  assert.strictEqual(c.kind, 'danger');
+});
+
+test('coach: enemy jungler seen near me', () => {
+  const st = stats.compute(game());
+  const mm = { me: { x: 0.09, y: 0.4 }, waves: {}, visibleEnemies: [{ x: 0.15, y: 0.35, champ: 'Khazix' }, { x: 0.5, y: 0.5 }, { x: 0.6, y: 0.6 }, { x: 0.7, y: 0.9 }, { x: 0.8, y: 0.9 }], ghosts: [] };
+  const c = new Coach().evaluate(st, mm, 100);
+  assert.strictEqual(c.kind, 'jungler');
+});
+
+test('coach: dragon soon → group / slow push', () => {
+  const st = stats.compute(game({ time: 260 }));
+  st.me.lane = 'BOT'; st.me.role = 'BOTTOM';
+  const c = new Coach().evaluate(st, null, 0);
+  assert.strictEqual(c.kind, 'group');
+  assert.match(c.text, /Dragon/);
+});
+
+test('coach: calls respect cooldowns', () => {
+  const coach = new Coach();
+  const st = stats.compute(game({ opp: { isDead: true, respawn: 25 } }));
+  const a = coach.evaluate(st, null, 0);
+  const b = coach.evaluate(st, null, 3);
+  assert.strictEqual(a, b);                 // still showing
+  const c = coach.evaluate(st, null, 10);   // shown 7s, push on cooldown
+  assert.ok(!c || c.kind !== 'push');
+});
+
+test('tracker keeps last-seen ghosts', () => {
+  const t = new EnemyTracker();
+  t.update([{ x: 0.2, y: 0.2, champ: 'Khazix' }, { x: 0.8, y: 0.8 }], 10);
+  t.update([{ x: 0.81, y: 0.8 }], 15);
+  const g = t.ghosts(20, 45);
+  assert.strictEqual(g.length, 1);
+  assert.strictEqual(g[0].champ, 'Khazix');
+  assert.strictEqual(g[0].age, 10);
+  t.setDead('Khazix', true);
+  assert.strictEqual(t.ghosts(20, 45).length, 0);
+});
+
+test('engine end-to-end with real minimap + fake live data', () => {
+  const e = new Engine({});
+  e.onLiveData(game({ time: 300 }));
+  e.markLiveDataTime(1000);
+  const im = png('minimap_kayle_1.png');
+  const det = D.detect(im.data, { size: im.width });
+  delete det.cls;
+  e.onDetections(det, 1000);
+  const s = e.state(1000.5);
+  assert.ok(s.stats && s.minimap);
+  assert.strictEqual(s.minimap.visibleEnemies.length, 2);
+  assert.ok(s.minimap.waves.BOT);
+});
