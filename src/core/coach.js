@@ -1,7 +1,18 @@
 /*
  * Live coach: combines Live Client stats + minimap state into short calls.
- * Kept deliberately quiet: the main job is tracking the enemy jungler.
- * Every threshold lives in CONFIG so it can be tuned.
+ *
+ * Riot's developer policy: apps "should not remove game decisions, but may
+ * highlight decisions that are important", and must not "dictate player
+ * decisions". So every call states what the game data shows and names the
+ * window it opens ("recall window", "gank window"); the player decides.
+ *
+ * Kept deliberately quiet:
+ *  - one call at a time, 25s minimum gap, and a rolling budget per 5 minutes
+ *  - every call kind has its own cooldown; event calls fire once per event
+ *  - mid-fight (an enemy right on top of you) only the top-priority calls get through
+ *
+ * Rules and timings follow the 2026 season (first wave 0:30, Baron 20:00,
+ * no Atakhan). Every threshold lives in CONFIG so it can be tuned.
  */
 const { zoneOf, relProgress, spotsFor, dist, OBJECTIVES } = require('./mapgeo');
 const { nextArrivals } = require('./waveclock');
@@ -9,23 +20,35 @@ const { nextArrivals } = require('./waveclock');
 const CONFIG = {
   showSeconds: 6,
   minGap: 25,             // seconds between any two non-urgent calls
+  budget: 6,              // at most this many calls in any 5-minute window (~1 per 50s)
+  budgetWindow: 300,
+  fightRadius: 0.07,      // an enemy this close on the minimap = you're probably fighting
+  fightMinPriority: 85,   // only these get through mid-fight
   cooldown: {             // seconds before the same kind of call can repeat
-    jungler: 12, spotted: 90, unseen: 75, push: 45, take: 45, group: 120,
-    back: 60, oppback: 90, cannon: 90, holdback: 90, spike: 20, level2: 9999, freeze: 150, behind: 180, slowpush: 120,
+    jungler: 12, spotted: 90, unseen: 75, push: 45, take: 45, objective: 9999, event: 0,
+    back: 60, oppback: 90, cannon: 90, holdback: 90, spike: 20, level2: 9999, freeze: 150, behind: 180,
+    firstclear: 9999, lowhp: 60, missing: 60, sideopen: 120, item: 30,
   },
   firstBackGold: 1100,     // first back: a real component, not a walk
   backGold: 1300,
-  laningUntil: 840,        // 14:00 — plates fall, lanes break up
+  laningUntil: 840,        // 14:00 — lanes break up, waves speed up
   junglerNearRadius: 0.22,
   junglerNearAge: 4,
   spottedFarDist: 0.45,
   unseenAge: 40,
-  takeRange: 0.4,         // only call an objective take if you can actually get there
+  takeRange: 0.4,          // only call an objective take if you can actually get there
+  missingAge: 10,
+};
+
+// Champion-specific level milestones (said once each, instead of the generic "you hit 6 first")
+const CHAMP_SPIKES = {
+  Kayle: { 6: 'Level 6 — you\'re ranged now, trade window', 11: 'Level 11 — your waves clear fast, push window', 16: 'Level 16 — full power, group and fight' },
 };
 
 const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const LANE_NAME = { TOP: 'top', MID: 'mid', BOT: 'bot' };
 const ZONE_NAME = { TOP: 'top', MID: 'mid', BOT: 'bot', RIVER: 'in river', JUNGLE: 'in jungle', BLUE_BASE: 'in base', RED_BASE: 'in base' };
+const OBJ_LANES = { BOT: ['dragon'], TOP: ['grubs', 'herald', 'baron'], MID: ['dragon', 'grubs', 'herald', 'baron'] };
 
 function laning0(st) { return !st.phase || st.phase === 'laning'; }
 function sideOf(p) { return p.x + p.y < 1 ? 'top side' : 'bot side'; }
@@ -37,6 +60,9 @@ class Coach {
     this.cfg.cooldown = Object.assign({}, CONFIG.cooldown, (cfg || {}).cooldown || {});
     this.last = {}; this.current = null; this.lastAny = -1e9; this.prevJgAge = null; this.spikes = new Set();
     this.jgNearSince = null; this.jgAwaySince = -1e9;
+    this.once = new Set();        // one-shot keys: events, objective spawns, items, milestones
+    this.history = [];            // times of spoken calls, for the budget
+    this.itemBase = false;
   }
 
   // st: stats.compute() output; mm: { me:{x,y}|null, visibleEnemies:[{champ,x,y}], ghosts:[{champ,x,y,age}] }
@@ -52,59 +78,141 @@ class Coach {
     const zone = myPos ? zoneOf(myPos) : null;
     const lane = zone && LANE_NAME[zone] ? zone : me.lane;
     const prog = myPos && lane ? relProgress(lane, myPos, st.myTeam) : null;
-    const wave = mm && mm.waves && lane ? mm.waves[lane] : null;
     const jg = st.enemyJungler;
     const jgTrack = jg && !jg.isDead && mm ? findTrack(mm, jg.champKey) : null;
     const jgAge = jgTrack ? jgTrack.age : null;           // 0 = visible now
     // grouped with your team (2+ allies close): jungler alerts are noise in a fight
     const grouped = !!(myPos && mm && mm.allies && mm.allies.filter((a) => dist(a, myPos) < 0.15 && dist(a, myPos) > 0.01).length >= 2);
     const inLane = zone === 'TOP' || zone === 'MID' || zone === 'BOT';
+    const laning = laning0(st);
+    const t = st.gameTime;
+    const visible = (mm && mm.visibleEnemies) || [];
+    const fighting = !!(myPos && visible.some((e) => dist(e, myPos) < c.fightRadius));
+    const once = (key) => !this.once.has(key);
+    const enemies = st.enemies || [];
+    const nameOf = (key) => (enemies.find((e) => e.champKey === key) || {}).champ || key;
+
     const justSpotted = jgAge === 0 && (this.prevJgAge == null || this.prevJgAge >= 10);
     this.prevJgAge = jg && !jg.isDead ? jgAge : null;
 
+    // ---------- Survival ----------
     // 1. Enemy jungler near me (urgent) — once when she arrives, not on repeat while she stays
     const jgNear = !!(jgTrack && myPos && jgAge <= c.junglerNearAge && dist(jgTrack, myPos) < c.junglerNearRadius);
     const arrived = jgNear && this.jgNearSince == null && now - this.jgAwaySince >= 12;
     if (jgNear) { if (this.jgNearSince == null) this.jgNearSince = now; }
     else if (this.jgNearSince != null) { this.jgNearSince = null; this.jgAwaySince = now; }
     // after laning only warn when you're alone in a side lane — mid-map she's always "near"
-    if (arrived && !grouped && (laning0(st) || inLane)) {
+    if (arrived && !grouped && (laning || inLane)) {
       add('jungler', 100, `${jg.champ} near you${jgAge < 1 ? '' : ` (${Math.round(jgAge)}s ago)`}`, { level: 'danger', urgent: true });
     }
-    // 2. Jungler just spotted far away → window to play
-    const laning = !st.phase || st.phase === 'laning';
+    // 2. Deep in a side lane after laning with most of their team off the map
+    if (!laning && myPos && (zone === 'TOP' || zone === 'BOT') && prog != null && prog > 0.55 && !grouped && mm) {
+      const alive = enemies.filter((e) => !e.isDead);
+      const missing = alive.filter((e) => {
+        if (visible.some((v) => v.champ === e.champKey)) return false;
+        const g = (mm.ghosts || []).find((x) => x.champ === e.champKey);
+        return !g || g.age >= c.missingAge;
+      });
+      if (alive.length >= 3 && missing.length >= 3) {
+        add('missing', 90, `${missing.length} enemies missing — you're deep ${LANE_NAME[zone]}`, { level: 'danger' });
+      }
+    }
+    // 3. Low HP with a threat close
+    if (me.hpPct < 0.35 && myPos && !fighting && !grouped) {
+      const close = visible.find((e) => dist(e, myPos) < 0.15);
+      if (close || (inLane && prog != null && prog > 0.5)) {
+        add('lowhp', 74, close ? `Low HP with ${nameOf(close.champ)} close — recall window` : 'Low HP and pushed up — recall window', { level: 'warn' });
+      }
+    }
+    // 4. First clear ending: the first gank window of the game (once)
+    if (laning && jg && !jg.isDead && t >= 170 && t <= 230 && once('firstclear') && inLane && jgAge !== 0 && ((jg.level || 0) >= 3 || t >= 190)) {
+      add('firstclear', 66, `${jg.champ}'s first clear ends about now — gank window, ward river`, { level: 'warn', onceKey: 'firstclear' });
+    }
+    // 5. Jungler just spotted far away → window to play (laning only)
     if (justSpotted && laning && myPos && inLane && !grouped && dist(jgTrack, myPos) > c.spottedFarDist) {
       const z = zoneOf(jgTrack);
       const where = z === 'RIVER' ? `in ${sideOf(jgTrack).replace(' side', '')}-side river` : z === 'JUNGLE' ? `in the ${sideOf(jgTrack)} jungle` : ZONE_NAME[z] || sideOf(jgTrack);
-      add('spotted', 70, `${jg.champ} spotted ${where} — safe to push ${LANE_NAME[lane]}`, { level: 'go' });
+      add('spotted', 70, `${jg.champ} spotted ${where} — ${LANE_NAME[lane]} is clear to push`, { level: 'go' });
     }
-    // 3. Jungler unseen a long time while I'm pushed up
-    if (jg && !jg.isDead && !grouped && inLane && (jgAge == null ? st.gameTime > 210 : jgAge >= c.unseenAge) && prog != null && prog > 0.6) {
+    // 6. Jungler unseen a long time while I'm pushed up
+    const unseenGap = laning ? c.cooldown.unseen : c.cooldown.unseen * 2;   // after laning it's mostly noise
+    if (jg && !jg.isDead && !grouped && inLane && (this.last.unseen == null || now - this.last.unseen >= unseenGap) && (jgAge == null ? t > 210 : jgAge >= c.unseenAge) && prog != null && prog > 0.6) {
       const spot = pickWard(st.myTeam, lane, prog);
-      add('unseen', 60, `${jg.champ} unseen${jgAge == null ? '' : ` ${Math.round(jgAge)}s`} — play safe${spot ? `, ward ${spot.name}` : ''}`, { level: 'warn', spot });
+      add('unseen', 60, `${jg.champ} unseen${jgAge == null ? '' : ` ${Math.round(jgAge)}s`} and you're pushed up${spot ? ` — ward ${spot.name}` : ''}`, { level: 'warn', spot });
     }
-    // 4. Lane opponent dead → push (laning phase only)
-    if (laning && st.opp && st.opp.isDead && st.opp.respawn >= 12 && lane) {
-      add('push', 80, `${st.opp.champ} dead (${Math.round(st.opp.respawn)}s) — push and hit the tower`, { level: 'go' });
-    }
-    // 5. Objectives
-    const obj = st.objectives || {};
-    for (const key of ['baron', 'dragon', 'herald', 'grubs']) {
-      const o = obj[key];
-      if (!o) continue;
-      const name = OBJECTIVES[key].name;
-      const near = !lane || OBJECTIVES[key].lanes.includes(lane) || me.role === 'JUNGLE' || me.role === 'UTILITY';
-      const reach = me.role === 'JUNGLE' || (myPos && dist(myPos, OBJECTIVES[key]) <= c.takeRange);
-      if (o.alive && reach && st.enemiesDead >= 2 && st.enemiesDead > st.alliesDead) {
-        add('take', 85, `Take ${name} — ${st.enemiesDead} enemies dead`, { level: 'go', spot: OBJECTIVES[key] });
-      } else if (!o.alive && o.in <= 45 && o.in > 5 && near) {
-        add('group', 65, `${name} in ${fmt(o.in)} — get there`, { level: 'info', spot: OBJECTIVES[key] });
+
+    // ---------- Events: Baron, Elder, Ace, inhibitors (once each) ----------
+    const minEnemyRespawn = Math.min(...enemies.filter((e) => e.isDead).map((e) => e.respawn || 0), 999);
+    const enemyInhibDown = (st.keyEvents || []).some((e) => e.kind === 'inhib' && e.ours && t - e.t < 300);
+    for (const e of st.keyEvents || []) {
+      const key = 'ev' + e.id;
+      if (!once(key) || t - e.t > 20) continue;   // say it within 20s or not at all
+      const ok = { onceKey: key };
+      if (e.kind === 'baron') add('event', 88, e.ours ? 'Baron buff for 3 minutes — siege window' : 'Enemy Baron for 3 minutes — clear waves, avoid fights', { level: e.ours ? 'go' : 'warn', ...ok });
+      else if (e.kind === 'elder') add('event', 88, e.ours ? 'Elder buff for 2:30 — fight window' : 'Enemy Elder for 2:30 — avoid fights', { level: e.ours ? 'go' : 'warn', ...ok });
+      else if (e.kind === 'ace' && e.ours) {
+        const secs = minEnemyRespawn < 999 ? ` — ${Math.round(minEnemyRespawn)}s until they're back` : '';
+        add('event', 89, enemyInhibDown && minEnemyRespawn >= 30 ? `Ace with an inhib down${secs} — end window` : `Ace${secs} — objective window`, { level: 'go', ...ok });
       }
     }
 
+    // ---------- Fights won / lane opponent dead ----------
+    if (laning && st.opp && st.opp.isDead && st.opp.respawn >= 12 && lane) {
+      const backGold = me.itemGold < 600 ? c.firstBackGold : c.backGold;
+      add('push', 80, `${st.opp.champ} dead (${Math.round(st.opp.respawn)}s) — ${me.gold >= backGold ? 'shove, then recall' : 'shove and hit the tower'}`, { level: 'go' });
+    }
+    const obj = st.objectives || {};
+    const up = (st.enemiesDead || 0) - (st.alliesDead || 0);
+    if (st.enemiesDead >= 2 && up >= 1 && minEnemyRespawn >= 15) {
+      let target = null;
+      for (const key of ['baron', 'dragon', 'herald', 'grubs']) {
+        const o = obj[key];
+        const reach = me.role === 'JUNGLE' || (myPos && dist(myPos, OBJECTIVES[key]) <= c.takeRange);
+        if (o && o.alive && reach) { target = OBJECTIVES[key].name; break; }
+      }
+      if (target) add('take', 85, `${st.enemiesDead} enemies dead for ${Math.round(minEnemyRespawn)}s — ${target} window`, { level: 'go', spot: OBJECTIVES[Object.keys(OBJECTIVES).find((k) => OBJECTIVES[k].name === target)] });
+      else if (!laning && up >= 2) add('take', 75, `${st.enemiesDead} enemies dead for ${Math.round(minEnemyRespawn)}s — tower window`, { level: 'go' });
+    }
+
+    // ---------- Objective setup: one call per spawn ----------
+    for (const key of ['baron', 'dragon', 'herald', 'grubs']) {
+      const o = obj[key];
+      if (!o || o.alive) continue;
+      const tag = `obj:${key}@${Math.round(o.spawnAt)}`;
+      if (!once(tag)) continue;
+      const mine = me.role === 'JUNGLE' || me.role === 'UTILITY' || (me.lane && (OBJ_LANES[me.lane] || []).includes(key));
+      if (!mine) continue;
+      const name = OBJECTIVES[key].name;
+      if (laning && me.lane && o.in > 50 && o.in <= 90) {
+        add('objective', 76, `${name} in ${fmt(o.in)} — slow push now for lane priority`, { level: 'info', spot: OBJECTIVES[key], onceKey: tag });
+      } else if (!laning && o.in > 5 && o.in <= 60) {
+        add('objective', 76, `${name} in ${fmt(o.in)} — push your wave, then group`, { level: 'info', spot: OBJECTIVES[key], onceKey: tag });
+      }
+    }
+
+    // ---------- Power spikes ----------
+    const spikeTable = CHAMP_SPIKES[me.champKey] || CHAMP_SPIKES[me.champ];
+    if (spikeTable) {
+      for (const L of [6, 11, 16]) {
+        const tag = 'own' + L;
+        if (me.level >= L && once(tag)) { if (me.level === L) add('spike', 70, spikeTable[L], { level: 'go', onceKey: tag }); else this.once.add(tag); }
+      }
+    }
+    // finished items (mine = power spike, lane opponent's = respect it). Items owned at the first look are not announced.
+    const key = (who, i) => `item:${who}:${i.itemID}`;
+    // (wait until item data is loaded, so items already owned aren't announced as new)
+    if (!this.itemBase && (!(me.items || []).length || (me.items || []).some((i) => i.done !== undefined))) {
+      this.itemBase = true;
+      for (const i of me.items || []) if (i.done) this.once.add(key('me', i));
+      for (const i of (st.opp && st.opp.items) || []) if (i.done) this.once.add(key('opp', i));
+    }
+    const fresh = (me.items || []).find((i) => i.done && once(key('me', i)));
+    if (fresh) add('item', 62, `${fresh.name} done — power spike`, { level: 'go', onceKey: key('me', fresh) });
+    const oppFresh = st.opp && (laning || inLane) ? (st.opp.items || []).find((i) => i.done && once(key('opp', i))) : null;
+    if (oppFresh) add('item', 52, `${st.opp.champ} finished ${oppFresh.name} — respect trades`, { level: 'warn', onceKey: key('opp', oppFresh) });
+
     // ---------- Laning (wave management + recall timing) ----------
     const laner = laning && ['TOP', 'MIDDLE', 'BOTTOM', 'UTILITY'].includes(me.role) && me.lane;
-    const t = st.gameTime;
     const opp = st.opp;
     const myWave = mm && mm.waves && me.lane ? mm.waves[me.lane] : null;
     const ws = myWave ? myWave.state : 'unknown';
@@ -117,79 +225,83 @@ class Coach {
 
       // level 2 race (once)
       if (t >= 40 && t <= 75 && me.level === 1) {
-        add('level2', 50, me.lane === 'BOT' ? 'Level 2 = first wave + 3 melee. Push to hit it first, then trade' : 'Level 2 = first wave + 1 melee. Push to hit it first, then trade', { level: 'info' });
+        add('level2', 50, me.lane === 'BOT' ? 'Level 2 = first wave + 3 melee — first to it wins the trade' : 'Level 2 = first wave + 1 melee — first to it wins the trade', { level: 'info' });
       }
       // level spikes vs lane opponent (one call per milestone)
       if (opp && !opp.isDead) {
         for (const L of [2, 3, 6, 11]) {
           const tag = 'L' + L;
           if (this.spikes.has(tag)) continue;
-          if (opp.level >= L && me.level < L) { this.spikes.add(tag); add('spike', 72, `${opp.champ} hit ${L} first — respect the all-in, back off`, { level: 'warn' }); break; }
-          if (me.level >= L && opp.level < L) { this.spikes.add(tag); if (L === 2 || L === 6) add('spike', 72, `You hit ${L} first — trade now`, { level: 'go' }); break; }
+          if (opp.level >= L && me.level < L) { this.spikes.add(tag); add('spike', 72, `${opp.champ} hit ${L} first — all-in threat`, { level: 'warn' }); break; }
+          if (me.level >= L && opp.level < L) { this.spikes.add(tag); if ((L === 2 || L === 6) && !(spikeTable && spikeTable[L])) add('spike', 72, `You hit ${L} first — trade window`, { level: 'go' }); break; }
         }
       }
       // opponent recalled → crash and back / take plates
       if (oppTrack && oppTrack.age === 0 && zoneOf(oppTrack) === enemyBase && !opp.isDead) {
-        add('oppback', 78, me.gold >= backGold - 300 ? `${opp.champ} backed — crash this wave, then back too` : t < c.laningUntil ? `${opp.champ} backed — crash the wave and hit plates` : `${opp.champ} backed — crash the wave`, { level: 'go' });
+        add('oppback', 78, me.gold >= backGold - 300 ? `${opp.champ} backed — crash this wave, then recall` : `${opp.champ} backed — free plates if you crash the wave`, { level: 'go' });
       }
       // wave crashed on their tower → recall window
       if (ws === 'crashing' && (me.gold >= backGold || me.hpPct < 0.5)) {
-        add('back', 75, `Wave crashed — back now (${me.gold.toLocaleString()}g)`, { level: 'go' });
+        add('back', 79, `Wave crashed — recall window (${me.gold.toLocaleString()}g)`, { level: 'go' });
       }
       // enemy wave on my tower: don't throw it away
       if ((ws === 'crashed-on-us' || ws === 'pushed') && me.hpPct < 0.45 && me.hpPct >= 0.2) {
-        add('holdback', 58, 'Enemy wave on your tower — last-hit it under tower before you back', { level: 'warn' });
+        add('holdback', 58, 'Enemy wave on your tower — recalling now loses it', { level: 'warn' });
       }
-      // cannon wave coming: shove it, then back
-      if (cannonSoon && me.gold >= backGold - 200 && ws !== 'crashed-on-us' && t < 1500) {
-        add('cannon', 55, 'Cannon wave next — shove it into their tower, then back', { level: 'info' });
+      // cannon wave coming: the best wave to crash before a recall
+      if (cannonSoon && me.gold >= backGold - 200 && ws !== 'crashed-on-us') {
+        add('cannon', 55, 'Cannon wave next — crash it for a clean recall', { level: 'info' });
       }
       // lane state
-      if (opp && t < c.laningUntil && t > 180) {
+      if (opp && t > 180) {
         const csLead = me.cs - opp.cs, lvlLead = me.level - opp.level;
         // ahead = ahead in one and not behind in the other (Live Client CS moves in steps of 10)
         if (csLead >= 0 && lvlLead >= 0 && (csLead >= 12 || lvlLead >= 1) && (ws === 'pushed' || ws === 'even') && myWave && myWave.clash != null && myWave.clash < 0.48) {
-          add('freeze', 45, "You're ahead — freeze outside your tower, only last-hit", { level: 'info' });
+          add('freeze', 45, "You're ahead and the wave is near your tower — freeze window", { level: 'info' });
         } else if ((csLead <= -15 && lvlLead <= 0) || lvlLead <= -2) {
-          add('behind', 40, 'Behind in lane — let the wave come to you and farm safely', { level: 'info' });
+          add('behind', 40, 'Behind in lane — farming near your tower is safest', { level: 'info' });
         }
       }
-      // slow push into an objective
-      const objs = st.objectives || {};
-      for (const key of me.lane === 'BOT' ? ['dragon'] : me.lane === 'TOP' ? ['grubs', 'herald', 'baron'] : ['dragon', 'baron']) {
-        const o = objs[key];
-        if (o && !o.alive && o.in > 60 && o.in <= 100 && ws !== 'crashed-on-us') {
-          add('slowpush', 50, `${OBJECTIVES[key].name} in ${fmt(o.in)} — slow push now so the wave crashes as it spawns`, { level: 'info' });
-          break;
-        }
-      }
+    }
+
+    // ---------- After laning: side lane open ----------
+    if (!laning && myPos && (zone === 'TOP' || zone === 'BOT') && !grouped && visible.length >= 4) {
+      const far = visible.filter((e) => dist(e, myPos) > 0.5);
+      const objSoon = Object.values(obj).some((o) => o && !o.alive && o.in <= 60);
+      if (far.length >= 4 && !objSoon) add('sideopen', 50, `${far.length} enemies shown ${sideOf(far[0]).replace(' side', '')} side — ${LANE_NAME[zone]} is open`, { level: 'go' });
     }
 
     // drop calls whose feature is off in this edition
     const F = this.feats;
     const allowed = (x) => F.liveCalls !== false && (
-      ['jungler', 'spotted', 'unseen'].includes(x.kind) ? F.junglerTracking
-        : ['take', 'group'].includes(x.kind) ? F.objectiveCalls
+      ['jungler', 'spotted', 'unseen', 'firstclear', 'missing'].includes(x.kind) ? F.junglerTracking
+        : ['take', 'objective', 'event'].includes(x.kind) ? F.objectiveCalls
           : F.laningCalls);
-    for (let i = cands.length - 1; i >= 0; i--) if (!allowed(cands[i])) cands.splice(i, 1);
+    for (let i = cands.length - 1; i >= 0; i--) if (!allowed(cands[i]) || (fighting && cands[i].priority < c.fightMinPriority && !cands[i].urgent)) cands.splice(i, 1);
 
     // keep the current call on screen; only an urgent call can interrupt it
     if (this.current && now - this.current.at < c.showSeconds) {
       const urgent = cands.find((x) => x.urgent && x.kind !== this.current.kind && this._ready(x, now));
       if (!urgent) return this.current;
     }
+    while (this.history.length && now - this.history[0] >= c.budgetWindow) this.history.shift();
+    // tiered budget: low-value calls can't use up the slots the important ones need
+    const used = this.history.length;
+    const underBudget = (x) => used < (x.priority >= 85 ? c.budget + 1 : x.priority >= 60 ? c.budget : c.budget - 2);
     cands.sort((a, b) => b.priority - a.priority);
-    const pick = cands.find((x) => this._ready(x, now) && (x.urgent || now - this.lastAny >= c.minGap));
+    const pick = cands.find((x) => this._ready(x, now) && (x.urgent || (underBudget(x) && now - this.lastAny >= c.minGap)));
     if (!pick) { this.current = null; return null; }
     pick.at = now;
     this.last[pick.kind] = now;
     if (!pick.urgent) this.lastAny = now;
+    this.history.push(now);
+    if (pick.onceKey) this.once.add(pick.onceKey);
     this.current = pick;
     return pick;
   }
 
   _ready(x, now) {
-    const cd = this.cfg.cooldown[x.kind] || 30;
+    const cd = this.cfg.cooldown[x.kind] == null ? 30 : this.cfg.cooldown[x.kind];
     return this.last[x.kind] == null || now - this.last[x.kind] >= cd;
   }
 }

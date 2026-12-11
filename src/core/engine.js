@@ -145,9 +145,24 @@ class Engine {
       const l = this.learnedLane();
       if (l) { st.me.lane = l; st.me.role = st.me.role || { TOP: 'TOP', MID: 'MIDDLE', BOT: 'BOTTOM' }[l]; st.me.laneLearned = true; }
     }
-    if (st) st.phase = stats.phaseOf(st.gameTime, st.me.lane, st.towers || []);
+    if (st) {
+      st.phase = stats.phaseOf(st.gameTime, st.me.lane, st.towers || []);
+      markFinished(st.me.items, this.dd);
+      if (st.opp) markFinished(st.opp.items, this.dd);
+    }
     const call = this.settings.callsEnabled === false ? null : this.coach.evaluate(st || testStats(mm), mm, now);
     return { now, callsOn: this.settings.callsEnabled !== false, stats: st, minimap: mm, call, build: this.feats.itemBuild ? this._build(st, wallNow) : null, features: this.feats };
+  }
+}
+
+// Flag finished legendary items (Data Dragon: no further build path, 2200g+, not boots)
+function markFinished(items, dd) {
+  const data = dd && dd.itemJson && dd.itemJson.data;
+  if (!data || !items) return;
+  for (const it of items) {
+    const d = data[String(it.itemID)];
+    it.done = !!(d && d.gold && d.gold.total >= 2200 && !(d.into && d.into.length) && !(d.tags || []).includes('Boots'));
+    if (d && !it.name) it.name = d.name;
   }
 }
 
@@ -161,4 +176,4 @@ function testStats(mm) {
   };
 }
 
-module.exports = { Engine };
+module.exports = { Engine, markFinished };

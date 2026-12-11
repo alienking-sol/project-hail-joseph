@@ -160,7 +160,7 @@ function esc(s) { return String(s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '
 const DEMO = {
   stats: { gameTime: 512, me: { csPerMin: 7.4, cs: 63, csTarget: 8, role: 'TOP', gpm: 402, gpmNow: 431, kills: 3, deaths: 1, assists: 2, kp: 0.55 } },
   minimap: null,
-  call: { kind: 'back', text: 'Wave crashed — back now (1,350g)', level: 'go' },
+  call: { kind: 'back', text: 'Wave crashed — recall window (1,350g)', level: 'go' },
   build: { cls: 'AP_ONHIT', comp: { adPct: 68, apPct: 32, ccLevel: 'Medium', healers: 2, tanks: 1 }, items: [
     { id: 1, name: "Nashor's Tooth", reason: 'core' }, { id: 2, name: 'Riftmaker', reason: 'core' }, { id: 3, name: "Berserker's Greaves", reason: 'boots' },
     { id: 4, name: 'Morellonomicon', reason: 'anti-heal · 2 healers' }, { id: 5, name: "Zhonya's Hourglass", reason: 'vs 68% AD' }, { id: 6, name: "Rabadon's Deathcap", reason: 'core' }] },

@@ -84,6 +84,30 @@ function phaseOf(t, lane, towers) {
   return 'laning';
 }
 
+// Key game events the coach reacts to once each (Baron, Elder, Ace, inhibitors),
+// tagged with whether my team got them. KillerName is the killer's game name (no tag).
+function keyEvents(events, allies, myTeam) {
+  const mine = new Set();
+  for (const p of allies) for (const n of [p.riotIdGameName, p.summonerName, p.riotId, (p.riotId || '').split('#')[0]]) if (n) mine.add(n);
+  const out = [];
+  for (const e of events) {
+    const id = e.EventID != null ? e.EventID : `${e.EventName}@${e.EventTime}`;
+    if (e.EventName === 'BaronKill') out.push({ id, kind: 'baron', ours: mine.has(e.KillerName), t: e.EventTime });
+    else if (e.EventName === 'DragonKill' && /elder/i.test(e.DragonType || '')) out.push({ id, kind: 'elder', ours: mine.has(e.KillerName), t: e.EventTime });
+    else if (e.EventName === 'Ace') out.push({ id, kind: 'ace', ours: e.AcingTeam === myTeam, t: e.EventTime });
+    else if (e.EventName === 'InhibKilled') {
+      // "Barracks_T1_L1": T1 = ORDER's inhibitor
+      const m = String(e.InhibKilled || '').match(/_T(\d)_/);
+      if (m) out.push({ id, kind: 'inhib', ours: (m[1] === '1' ? 'ORDER' : 'CHAOS') !== myTeam, t: e.EventTime });
+    }
+  }
+  return out;
+}
+
+function itemsOf(p) {
+  return (p.items || []).map((i) => ({ itemID: i.itemID, name: i.displayName || '', price: i.price || 0 }));
+}
+
 function compute(data, settings) {
   settings = settings || {};
   const t = data.gameData ? data.gameData.gameTime : 0;
@@ -127,22 +151,23 @@ function compute(data, settings) {
       kp: teamKills ? ((sc.kills || 0) + (sc.assists || 0)) / teamKills : 0,
       vision: sc.wardScore || 0,
       hasControlWard: (me.items || []).some((i) => i.itemID === 2055),
-      items: (me.items || []).map((i) => ({ itemID: i.itemID })),
+      items: itemsOf(me),
     },
     opp: opp ? {
       champ: opp.championName, champKey: champKey(opp), level: opp.level, isDead: opp.isDead, respawn: opp.respawnTimer,
-      cs: (opp.scores || {}).creepScore || 0, itemGold: itemGold(opp),
+      cs: (opp.scores || {}).creepScore || 0, itemGold: itemGold(opp), items: itemsOf(opp),
     } : null,
     allies: allies.map((p) => ({ champ: p.championName, champKey: champKey(p), role: roleOf(p), isDead: p.isDead, respawn: p.respawnTimer, level: p.level })),
     enemies: enemies.map((p) => ({ champ: p.championName, champKey: champKey(p), role: roleOf(p), isDead: p.isDead, respawn: p.respawnTimer, level: p.level, itemGold: itemGold(p), items: (p.items || []).map((i) => ({ itemID: i.itemID })) })),
-    enemyJungler: enemyJungler ? { champ: enemyJungler.championName, champKey: champKey(enemyJungler), isDead: enemyJungler.isDead } : null,
+    enemyJungler: enemyJungler ? { champ: enemyJungler.championName, champKey: champKey(enemyJungler), isDead: enemyJungler.isDead, level: enemyJungler.level, cs: (enemyJungler.scores || {}).creepScore || 0 } : null,
     teamGoldDiff: allyGold - enemyGold,
     enemiesDead: enemies.filter((p) => p.isDead).length,
     alliesDead: allies.filter((p) => p.isDead).length,
     objectives: objectiveTimers(t, events),
     towers: towersDown(events),
+    keyEvents: keyEvents(events, allies, myTeam),
     gameMode: data.gameData ? data.gameData.gameMode : '',
   };
 }
 
-module.exports = { phaseOf, towersDown, compute, objectiveTimers, champKey, itemGold, roleOf, OBJECTIVE_RULES };
+module.exports = { keyEvents, phaseOf, towersDown, compute, objectiveTimers, champKey, itemGold, roleOf, OBJECTIVE_RULES };

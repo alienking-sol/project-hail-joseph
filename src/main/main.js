@@ -204,7 +204,7 @@ function wireIpc() {
   ipcMain.handle('profile:load', safe(() => (process.env.HJ_PROFILE_FIXTURE ? require(process.env.HJ_PROFILE_FIXTURE).payload() : profile.load())));
   ipcMain.handle('profile:more', safe(() => profile.more()));
   ipcMain.handle('voice:list', () => ({ voices: voice.list(), available: voice.available() }));
-  ipcMain.handle('voice:test', (_e, opts) => speak("Kha'Zix spotted bot side — safe to push top", 'spotted', opts && opts.voiceId));
+  ipcMain.handle('voice:test', (_e, opts) => speak("Kha'Zix spotted bot side — top is clear to push", 'spotted', opts && opts.voiceId));
   ipcMain.handle('layout:edit', (_e, on) => { setEdit(on == null ? !editMode : !!on); return editMode; });
   ipcMain.handle('layout:reset', () => { settings.set({ panels: { stats: { x: 24, y: 160 }, call: { x: null, y: 110 }, build: { x: null, y: null } } }); sendLayout(); return true; });
   ipcMain.handle('layout:visible', (_e, v) => { settings.set({ visible: Object.assign({}, settings.data.visible, v) }); sendLayout(); return settings.data.visible; });

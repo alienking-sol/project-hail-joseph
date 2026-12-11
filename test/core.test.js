@@ -95,9 +95,9 @@ test('coach: non-urgent calls are spaced by minGap', () => {
   const st = stats.compute(game({ opp: { isDead: true, respawn: 25 } }));
   const a = coach.evaluate(st, null, 0);
   assert.strictEqual(a.kind, 'push');
-  const st2 = stats.compute(game({ time: 260 })); st2.me.lane = 'BOT'; st2.me.role = 'BOTTOM';
+  const st2 = stats.compute(game({ time: 230 })); st2.me.lane = 'BOT'; st2.me.role = 'BOTTOM';
   assert.strictEqual(coach.evaluate(st2, null, 10), null);   // dragon call held back
-  assert.strictEqual(coach.evaluate(st2, null, 26).kind, 'group');
+  assert.strictEqual(coach.evaluate(st2, null, 26).kind, 'objective');
 });
 
 test('coach: enemy jungler seen near me', () => {
@@ -107,12 +107,15 @@ test('coach: enemy jungler seen near me', () => {
   assert.strictEqual(c.kind, 'jungler');
 });
 
-test('coach: dragon soon → group', () => {
-  const st = stats.compute(game({ time: 260 }));
+test('coach: dragon soon → slow-push setup call, once per spawn', () => {
+  const st = stats.compute(game({ time: 230 }));
   st.me.lane = 'BOT'; st.me.role = 'BOTTOM';
-  const c = new Coach().evaluate(st, null, 0);
-  assert.strictEqual(c.kind, 'group');
-  assert.match(c.text, /Dragon/);
+  const coach = new Coach();
+  const c = coach.evaluate(st, null, 0);
+  assert.strictEqual(c.kind, 'objective');
+  assert.match(c.text, /Dragon in 1:10/);
+  const again = coach.evaluate(stats.compute(game({ time: 240 })), null, 100);
+  assert.ok(!again || again.kind !== 'objective');
 });
 
 test('coach: calls respect cooldowns', () => {
@@ -239,7 +242,7 @@ test('coach: wave crashed + gold → back now', () => {
   const mm = { me: { x: 0.09, y: 0.2 }, waves: { TOP: { state: 'crashing', clash: 0.7 } }, visibleEnemies: [{ x: 0.5, y: 0.5, champ: 'Khazix' }], ghosts: [] };
   const c = new Coach().evaluate(st, mm, 100);
   assert.strictEqual(c.kind, 'back');
-  assert.match(c.text, /back now/);
+  assert.match(c.text, /recall window/);
 });
 
 test('coach: lane opponent seen in base → crash and back', () => {
@@ -282,6 +285,68 @@ test('coach: no "take Baron" call when you are across the map', () => {
   assert.ok(!far || far.kind !== 'take');
   const near = new Coach().evaluate(st, { me: { x: 0.4, y: 0.35 }, visibleEnemies: [], ghosts: [] }, 100);
   assert.strictEqual(near.kind, 'take');
+});
+
+/* ---------- v0.16: research-based coaching ---------- */
+const { markFinished } = require('../src/core/engine');
+const quietMM = (me) => ({ me, waves: {}, visibleEnemies: [], ghosts: [], allies: [] });
+
+test('stats: Baron/Elder/Ace/inhib events are tagged with my team', () => {
+  const st = stats.compute(game({ time: 1300, events: [
+    { EventID: 5, EventName: 'BaronKill', EventTime: 1290, KillerName: 'E2' },
+    { EventID: 6, EventName: 'Ace', EventTime: 1295, AcingTeam: 'ORDER' },
+    { EventID: 7, EventName: 'InhibKilled', EventTime: 1296, InhibKilled: 'Barracks_T2_L1' },
+  ] }));
+  assert.deepStrictEqual(st.keyEvents.map((e) => [e.kind, e.ours]), [['baron', false], ['ace', true], ['inhib', true]]);
+});
+
+test('coach: enemy Baron is called once, while it is fresh', () => {
+  const ev = [{ EventID: 5, EventName: 'BaronKill', EventTime: 1290, KillerName: 'E2' }];
+  const coach = new Coach();
+  const a = coach.evaluate(stats.compute(game({ time: 1295, events: ev })), quietMM({ x: 0.5, y: 0.5 }), 100);
+  assert.match(a.text, /Enemy Baron/);
+  const b = coach.evaluate(stats.compute(game({ time: 1300, events: ev })), quietMM({ x: 0.5, y: 0.5 }), 200);
+  assert.ok(!b || b.kind !== 'event');
+  const late = new Coach().evaluate(stats.compute(game({ time: 1340, events: ev })), quietMM({ x: 0.5, y: 0.5 }), 100);
+  assert.ok(!late || late.kind !== 'event');   // 50s old: too stale to say
+});
+
+test('coach: finished item → one power-spike call; items owned at start are not announced', () => {
+  const dd = { itemJson: { data: { 3115: { name: "Nashor's Tooth", gold: { total: 2900 }, tags: [] }, 1055: { name: "Doran's Blade", gold: { total: 450 }, into: [] } } } };
+  const mk = (items) => { const st = stats.compute(game({ time: 900 })); st.me.items = items; markFinished(st.me.items, dd); return st; };
+  const coach = new Coach();
+  coach.evaluate(mk([{ itemID: 1055 }]), quietMM({ x: 0.5, y: 0.5 }), 0);
+  const c = coach.evaluate(mk([{ itemID: 1055 }, { itemID: 3115 }]), quietMM({ x: 0.5, y: 0.5 }), 100);
+  assert.strictEqual(c.text, "Nashor's Tooth done — power spike");
+  const again = coach.evaluate(mk([{ itemID: 1055 }, { itemID: 3115 }]), quietMM({ x: 0.5, y: 0.5 }), 200);
+  assert.ok(!again || again.kind !== 'item');
+  const fresh = new Coach().evaluate(mk([{ itemID: 3115 }]), quietMM({ x: 0.5, y: 0.5 }), 0);
+  assert.ok(!fresh || fresh.kind !== 'item');
+});
+
+test('coach: deep in a side lane with 3+ enemies missing after laning', () => {
+  const st = stats.compute(game({ time: 1200 })); st.phase = 'mid';
+  const mm = { me: { x: 0.4, y: 0.08 }, waves: {}, visibleEnemies: [{ champ: 'Kaisa', x: 0.9, y: 0.9 }], ghosts: [], allies: [] };
+  const c = new Coach().evaluate(st, mm, 100);
+  assert.strictEqual(c.kind, 'missing');
+  assert.match(c.text, /4 enemies missing — you're deep top/);
+});
+
+test('coach: Kayle level 6/11/16 milestones replace the generic level call', () => {
+  const st = stats.compute(game({ time: 560 })); st.me.level = 6; st.opp.level = 5;
+  const c = new Coach().evaluate(st, quietMM({ x: 0.09, y: 0.6 }), 100);
+  assert.match(c.text, /Level 6 — you're ranged now/);
+});
+
+test('coach: call budget — no more than 6 non-urgent calls in 5 minutes', () => {
+  const coach = new Coach({ cooldown: { push: 0 } });
+  let n = 0;
+  for (let now = 0; now < 300; now += 1) {
+    const st = stats.compute(game({ opp: { isDead: true, respawn: 25 } }));
+    const c = coach.evaluate(st, null, now);
+    if (c && c.at === now) n++;
+  }
+  assert.ok(n <= 6, `got ${n}`);
 });
 
 /* ---------- v0.4: Piper voice ---------- */

@@ -25,8 +25,8 @@ const LEADS = {
   back: ['Alright,', 'Okay,', ''],
   oppback: ['Nice,', 'Okay,', ''],
   spike: ['Careful,', ''],
-  take: ['Go go,', "Let's go,"],
-  push: ['Go,', ''],
+  take: ['Heads up,', ''],
+  push: ['Okay,', ''],
 };
 function speakable(text, kind) {
   let t = String(text)
