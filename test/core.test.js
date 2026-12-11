@@ -311,3 +311,74 @@ test('coach: no laning tips after laning phase', () => {
   const c = new Coach().evaluate(st, mm, 100);
   assert.ok(!c || !['back', 'oppback', 'push', 'cannon', 'freeze', 'spike'].includes(c.kind), c && c.kind);
 });
+
+/* ---------- v0.7: profile ---------- */
+const P = require('../src/core/profile');
+const MF = require('./fixtures/matches');
+const { RiotApi, RateLimiter } = require('../src/main/riotapi');
+
+test('matchRow: my stats, teams and objectives from a Match-V5 payload', () => {
+  const r = P.matchRow(MF.makeMatch(1, { champ: 'Kayle', k: 8, d: 2, cs: 200, minutes: 25, win: true }), MF.ME);
+  assert.strictEqual(r.me.champ, 'Kayle');
+  assert.strictEqual(r.win, true);
+  assert.strictEqual(r.me.k, 8);
+  assert.strictEqual(r.me.cs, 204);                         // minions + neutral
+  assert.strictEqual(r.me.csm, 8.2);
+  assert.strictEqual(r.queue, 'Ranked Solo/Duo');
+  assert.strictEqual(r.teams[0].players.length, 5);
+  assert.ok(r.me.kp > 0 && r.me.kp <= 1);
+  assert.strictEqual(r.teams[0].dragon, 2);
+});
+
+test('summarize: remakes excluded, champion pool, insights from wins vs losses', () => {
+  const ms = [];
+  for (let i = 0; i < 6; i++) ms.push(MF.makeMatch(i, { win: true, d: 2, cs: 220, minutes: 28, champ: 'Kayle' }));
+  for (let i = 6; i < 12; i++) ms.push(MF.makeMatch(i, { win: false, d: 7, cs: 150, minutes: 28, champ: i % 2 ? 'Darius' : 'Kayle' }));
+  ms.push(MF.makeMatch(12, { remake: true }));
+  const s = P.summarize(ms.map((m) => P.matchRow(m, MF.ME)));
+  assert.strictEqual(s.games, 12);
+  assert.strictEqual(s.wins, 6);
+  assert.strictEqual(s.champions[0].champ, 'Kayle');
+  assert.ok(s.insights.some((x) => /die 5 more times/.test(x.text)), JSON.stringify(s.insights));
+  assert.ok(s.insights.some((x) => /CS per minute drops/.test(x.text)));
+  assert.ok(s.insights.some((x) => /Kayle is your best pick/.test(x.text)));
+});
+
+test('rankedView picks solo and flex', () => {
+  const r = P.rankedView(MF.sampleRanked);
+  assert.strictEqual(r.solo.tier, 'EMERALD');
+  assert.strictEqual(r.solo.division, 'II');
+  assert.strictEqual(r.flex.lp, 12);
+});
+
+test('RiotApi: caches finished matches, retries 429 after Retry-After', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-riot-'));
+  let calls = 0, first = true;
+  const get = async (url, headers) => {
+    calls++;
+    assert.strictEqual(headers['X-Riot-Token'], 'RGAPI-test');
+    if (first) { first = false; return { status: 429, headers: { 'retry-after': '0' }, body: '' }; }
+    if (url.includes('/matches/NA1_1')) return { status: 200, headers: {}, body: JSON.stringify(MF.makeMatch(1)) };
+    return { status: 404, headers: {}, body: '' };
+  };
+  const api = new RiotApi(dir, () => 'RGAPI-test', { get });
+  const m1 = await api.match('NA1_1', 'na1');
+  const m2 = await api.match('NA1_1', 'na1');
+  assert.strictEqual(m1.metadata.matchId, m2.metadata.matchId);
+  assert.strictEqual(calls, 2);                               // 429 + one real fetch; second read from disk
+  assert.strictEqual(await api.summoner('x', 'na1'), null);  // 404 → null
+});
+
+test('RiotApi: missing key and rejected key give clear errors', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-riot-'));
+  await assert.rejects(new RiotApi(dir, () => '').summoner('x', 'na1'), /Add your Riot API key/);
+  const api = new RiotApi(dir, () => 'bad', { get: async () => ({ status: 403, headers: {}, body: '' }) });
+  await assert.rejects(api.summoner('x', 'na1'), /expire every 24 hours/);
+});
+
+test('RateLimiter holds requests to the window', async () => {
+  const rl = new RateLimiter([[3, 200]]);
+  const t0 = Date.now();
+  for (let i = 0; i < 4; i++) await rl.take();
+  assert.ok(Date.now() - t0 >= 190, String(Date.now() - t0));
+});

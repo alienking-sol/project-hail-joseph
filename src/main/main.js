@@ -6,13 +6,14 @@ const { Icons } = require('./icons');
 const { Engine } = require('../core/engine');
 const { PiperVoice } = require('./voice');
 const { GameLog } = require('./gamelog');
+const { ProfileService } = require('./profile-service');
 const { shell } = require('electron');
 
 const now = () => Date.now() / 1000;
 const preload = path.join(__dirname, 'preload.js');
 const page = (name) => path.join(__dirname, '..', 'renderer', name);
 
-let settings, engine, icons, live, display, voice, gamelog;
+let settings, engine, icons, live, display, voice, gamelog, profile;
 let overlay, capture, control;
 let editMode = false, overlayHidden = false, testMode = false, captureRunning = false;
 let lastCallAt = null;
@@ -172,6 +173,16 @@ function wireIpc() {
     return settings.data;
   });
   ipcMain.handle('panels:set', (_e, panels) => { settings.set({ panels }); return true; });
+  // Profile (Riot API). Errors come back as { error } so the page can show them.
+  const safe = (fn) => async (_e, arg) => { try { return await fn(arg); } catch (e) { return { error: e.message || String(e) }; } };
+  ipcMain.handle('profile:state', safe(async () => (process.env.HJ_PROFILE_FIXTURE ? Object.assign(await profile.state(), { account: { gameName: 'Foster', tagLine: 'NA1', platform: 'na1' } }) : profile.state())));
+  ipcMain.handle('profile:detect', safe(() => profile.detect()));
+  ipcMain.handle('profile:setKey', safe((k) => profile.setKey(k)));
+  ipcMain.handle('profile:link', safe((a) => profile.link(a)));
+  ipcMain.handle('profile:unlink', safe(() => profile.unlink()));
+  ipcMain.handle('profile:load', safe((force) => (process.env.HJ_PROFILE_FIXTURE ? require(process.env.HJ_PROFILE_FIXTURE).payload() : profile.load(force))));
+  ipcMain.handle('profile:more', safe(() => profile.more()));
+  ipcMain.handle('open:url', (_e, url) => { if (/^https:\/\/(developer\.riotgames\.com|github\.com)\//.test(url)) shell.openExternal(url); return true; });
   ipcMain.handle('voice:list', () => ({ voices: voice.list(), available: voice.available() }));
   ipcMain.handle('voice:test', (_e, opts) => speak("Kha'Zix spotted bot side — safe to push top", 'spotted', opts && opts.voiceId));
   ipcMain.handle('layout:edit', (_e, on) => { setEdit(on == null ? !editMode : !!on); return editMode; });
@@ -204,6 +215,7 @@ app.whenReady().then(() => {
   icons = new Icons(app.getPath('userData'));
   voice = new PiperVoice(piperDir(), app.getPath('userData'));
   gamelog = new GameLog(app.getPath('userData'));
+  profile = new ProfileService(settings, icons, app.getPath('userData'));
 
   // Screen capture source for getDisplayMedia() in the capture window: primary display.
   session.defaultSession.setDisplayMediaRequestHandler((_req, cb) => {
@@ -229,7 +241,9 @@ app.whenReady().then(() => {
     });
   }
   if (process.env.HJ_EDIT) setTimeout(() => setEdit(true), 1500);
+  if (process.env.HJ_WIN_H) control.setSize(1280, Number(process.env.HJ_WIN_H));
   if (process.env.HJ_PAGE) control.webContents.once('did-finish-load', () => setTimeout(() => control.webContents.executeJavaScript(`document.querySelector('[data-page="${process.env.HJ_PAGE}"]').click()`), 2000));
+  if (process.env.HJ_JS) control.webContents.once('did-finish-load', () => setTimeout(() => control.webContents.executeJavaScript(process.env.HJ_JS), 6000));
   if (process.env.HJ_SHOT) {
     setTimeout(async () => {
       const img = await control.webContents.capturePage();

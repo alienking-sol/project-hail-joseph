@@ -29,6 +29,9 @@ const DEFAULTS = {
   panels: { stats: { x: 24, y: 160 }, call: { x: null, y: 110 }, build: { x: null, y: null } },
   visible: { stats: true, build: true, call: true },
   coach: {},
+  riotApiKey: '',
+  account: null,            // { gameName, tagLine, puuid, platform }
+  leagueDir: null,          // League install folder, if not the default
 };
 
 class Settings {
