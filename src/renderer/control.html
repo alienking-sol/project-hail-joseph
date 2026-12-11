@@ -1,95 +1,115 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <title>Project Hail Joseph</title>
-<style>
-  body { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; background: #0f141c; color: #e6ebf2; font-size: 13.5px; }
-  header { padding: 14px 20px; border-bottom: 1px solid #222b38; display: flex; align-items: center; gap: 14px; }
-  header h1 { font-size: 17px; margin: 0; }
-  .pill { padding: 3px 10px; border-radius: 99px; background: #222b38; font-size: 12px; }
-  .pill.on { background: #1f5130; color: #b7f5c8; }
-  main { display: grid; grid-template-columns: 340px 1fr; gap: 18px; padding: 18px 20px; }
-  section { background: #151c27; border: 1px solid #222b38; border-radius: 10px; padding: 14px; margin-bottom: 14px; }
-  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: #8b97a8; margin: 0 0 10px; }
-  label { display: flex; justify-content: space-between; align-items: center; margin: 6px 0; gap: 8px; }
-  select { background: #0f141c; color: #e6ebf2; border: 1px solid #2c3748; border-radius: 5px; padding: 4px 6px; }
-  input[type=range] { width: 130px; }
-  input[type=number] { width: 80px; background: #0f141c; color: #e6ebf2; border: 1px solid #2c3748; border-radius: 5px; padding: 4px 6px; }
-  button { background: #2b6cb0; color: white; border: 0; border-radius: 6px; padding: 7px 12px; cursor: pointer; font-size: 13px; }
-  button.sec { background: #2c3748; }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
-  #preview { width: 480px; height: 480px; background: #000; border-radius: 6px; display: block; }
-  #call { font-size: 18px; font-weight: 600; min-height: 26px; margin: 10px 0; }
-  #info { color: #8b97a8; font-size: 12.5px; line-height: 1.6; }
-  #log { font-family: Consolas, monospace; font-size: 12px; color: #ffb4a8; max-height: 90px; overflow: auto; white-space: pre-wrap; }
-  .hint { color: #8b97a8; font-size: 12px; line-height: 1.5; }
-  kbd { background: #2c3748; border-radius: 4px; padding: 1px 5px; font-size: 11.5px; }
-</style>
+<link rel="stylesheet" href="control.css">
 </head>
 <body>
-<header>
-  <h1>Project Hail Joseph</h1>
-  <span id="st-game" class="pill">Waiting for a game</span>
-  <span id="st-cap" class="pill">Capture off</span>
+<header class="titlebar">
+  <div class="brand"><svg viewBox="0 0 24 24" class="mark" aria-hidden="true"><path d="M12 2 21 7v10l-9 5-9-5V7z"/><path d="M12 7v10M7.5 9.5 12 12l4.5-2.5"/></svg>Project Hail Joseph</div>
+  <div id="status" class="status"><span class="dot"></span><span id="status-text">Waiting for a game</span></div>
 </header>
-<main>
-  <div>
-    <section>
-      <h2>Minimap position (screen pixels)</h2>
-      <label>X <input id="mx" type="number"></label>
-      <label>Y <input id="my" type="number"></label>
-      <label>Size <input id="ms" type="number"></label>
-      <div class="row">
-        <button id="save-mm">Save</button>
-        <button id="reset-mm" class="sec">Reset to default</button>
+
+<div class="shell">
+  <nav class="rail" aria-label="Sections">
+    <button class="nav active" data-page="live"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7"/></svg>Live</button>
+    <button class="nav" data-page="coach"><svg viewBox="0 0 24 24"><path d="M4 5h16v10H8l-4 4z"/><path d="M8 9h8M8 12h5"/></svg>Coaching</button>
+    <button class="nav" data-page="voice"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Voice</button>
+    <button class="nav" data-page="overlay"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2"/><rect x="6" y="7" width="6" height="4" rx="1"/><rect x="14" y="12" width="4" height="4" rx="1"/></svg>Overlay</button>
+    <button class="nav" data-page="minimap"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 18 18 4M9 20c0-3 2-5 5-5"/></svg>Minimap</button>
+    <button class="nav" data-page="logs"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 15h7M9 7h3"/></svg>Logs and testing</button>
+    <div class="rail-foot" id="version"></div>
+  </nav>
+
+  <main>
+    <section class="page active" id="page-live">
+      <div class="live">
+        <div class="now">
+          <p class="kicker" id="now-label">Your coach</p>
+          <h1 class="call" id="call">Start a game and calls will show up here.</h1>
+          <div class="gamebar" id="gamebar"></div>
+          <h2 class="sub">Earlier calls</h2>
+          <ol class="timeline" id="timeline"><li class="empty">Nothing yet this game.</li></ol>
+        </div>
+        <aside class="board">
+          <div class="board-frame"><canvas id="preview" width="560" height="560"></canvas><div class="board-empty" id="board-empty">Your minimap shows here during a game or a test, with what the reader sees on it.</div></div>
+          <div class="legend">
+            <span><i class="sw enemy"></i>Enemy</span><span><i class="sw ally"></i>Ally</span><span><i class="sw ghost"></i>Last seen</span><span><i class="sw minion"></i>Minions</span>
+          </div>
+          <dl class="readout" id="readout"></dl>
+        </aside>
       </div>
-      <p class="hint">The preview should show only the map, edge to edge. Nudge X/Y/Size until the map's black border just touches the preview's edges.</p>
     </section>
-    <section>
-      <h2>Overlay layout</h2>
-      <div class="row">
-        <button id="edit-layout">Edit overlay layout</button>
-        <button id="reset-layout" class="sec">Reset positions</button>
+
+    <section class="page" id="page-coach">
+      <h1 class="title">Coaching</h1>
+      <div class="group">
+        <label class="row"><span><b>Coaching calls</b><small>Jungler tracking, laning and recall timing, objectives</small></span><input type="checkbox" class="switch" id="calls"></label>
+        <label class="row"><span><b>Enemy last-seen markers</b><small>Where each enemy was last seen, drawn on your minimap</small></span><input type="checkbox" class="switch" id="ghosts"></label>
       </div>
-      <label>Stats panel <input id="v-stats" type="checkbox"></label>
-      <label>Item build panel <input id="v-build" type="checkbox"></label>
-      <label>Coach call banner <input id="v-call" type="checkbox"></label>
-      <p class="hint">Click <b>Edit overlay layout</b>, drag the panels on your screen, then click <b>Done</b>. Works in or out of a game.</p>
+      <p class="note">Laning tips (recalls, freezes, level spikes) run until 14:00, or until your lane's first turret falls. After that you only get jungler and objective calls.</p>
     </section>
-    <section>
-      <h2>Coach</h2>
-      <label>Coaching calls <input id="calls" type="checkbox"></label>
-      <label>Voice calls <input id="voice" type="checkbox"></label>
-      <label>Coach voice <select id="voice-id"></select></label>
-      <label>Voice speed <input id="voice-rate" type="range" min="0.8" max="1.3" step="0.05"></label>
-      <label>Voice volume <input id="voice-vol" type="range" min="0" max="1" step="0.05"></label>
-      <div class="row"><button id="voice-test" class="sec">Test voice</button><span id="voice-status" class="hint"></span></div>
-      <label>Enemy last-seen markers <input id="ghosts" type="checkbox"></label>
-      <label>Hide overlay from capture/OBS <input id="hidecap" type="checkbox"></label>
-      <label>Capture FPS <input id="fps" type="number" min="2" max="15"></label>
-    </section>
-    <section>
-      <h2>Test</h2>
-      <div class="row">
-        <button id="prev-screen" class="sec">Preview my screen</button>
-        <button id="test-open">Test on a recording…</button>
-        <button id="test-stop" class="sec">Stop test</button>
-        <button id="open-logs" class="sec">Open game logs</button>
+
+    <section class="page" id="page-voice">
+      <h1 class="title">Voice</h1>
+      <div class="group">
+        <label class="row"><span><b>Speak calls out loud</b><small>Uses the voice you pick below</small></span><input type="checkbox" class="switch" id="voice"></label>
       </div>
-      <p class="hint"><kbd>Ctrl+Shift+L</kbd> move overlay panels · <kbd>Ctrl+Shift+H</kbd> hide/show overlay<br>Play in <b>Borderless</b> mode so the overlay can sit on top of the game.</p>
+      <div class="voices" id="voices"></div>
+      <div class="group">
+        <label class="row"><span><b>Speed</b></span><span class="range"><input type="range" id="voice-rate" min="0.8" max="1.3" step="0.05"><output id="rate-out"></output></span></label>
+        <label class="row"><span><b>Volume</b></span><span class="range"><input type="range" id="voice-vol" min="0" max="1" step="0.05"><output id="vol-out"></output></span></label>
+      </div>
+      <p class="note" id="voice-status"></p>
     </section>
-  </div>
-  <div>
-    <section>
-      <h2>Minimap reader</h2>
-      <canvas id="preview" width="480" height="480"></canvas>
-      <div id="call"></div>
-      <div id="info"></div>
-      <div id="log"></div>
+
+    <section class="page" id="page-overlay">
+      <h1 class="title">Overlay</h1>
+      <div class="cta">
+        <div><b>Arrange the in-game panels</b><small>Shows the overlay with sample data. Drag the panels where you want them, then click Done.</small></div>
+        <button class="btn primary" id="edit-layout">Edit layout</button>
+      </div>
+      <div class="group">
+        <label class="row"><span><b>Stats</b><small>CS per minute, gold per minute, KDA and kill participation</small></span><input type="checkbox" class="switch" id="v-stats"></label>
+        <label class="row"><span><b>Item build</b><small>Items picked against the enemy team</small></span><input type="checkbox" class="switch" id="v-build"></label>
+        <label class="row"><span><b>Coach call banner</b><small>The call text at the top of your screen</small></span><input type="checkbox" class="switch" id="v-call"></label>
+        <label class="row"><span><b>Hide overlay from screen capture</b><small>Keeps it out of OBS recordings and out of the minimap reader</small></span><input type="checkbox" class="switch" id="hidecap"></label>
+      </div>
+      <div class="actions"><button class="btn ghost" id="reset-layout">Reset panel positions</button></div>
+      <p class="note">Shortcuts: Ctrl+Shift+L edits the layout, Ctrl+Shift+H hides or shows the overlay.</p>
     </section>
-  </div>
-</main>
+
+    <section class="page" id="page-minimap">
+      <h1 class="title">Minimap</h1>
+      <p class="lede">The reader needs to know exactly where your minimap sits on screen. When it's right, the Live page shows the map edge to edge.</p>
+      <div class="group">
+        <label class="row"><span><b>Left edge</b><small>Pixels from the left of your screen</small></span><input type="number" id="mx"></label>
+        <label class="row"><span><b>Top edge</b><small>Pixels from the top of your screen</small></span><input type="number" id="my"></label>
+        <label class="row"><span><b>Size</b><small>Width of the map in pixels</small></span><input type="number" id="ms"></label>
+        <label class="row"><span><b>Reads per second</b><small>Higher is smoother, lower uses less CPU</small></span><input type="number" id="fps" min="2" max="15"></label>
+      </div>
+      <div class="actions">
+        <button class="btn primary" id="prev-screen">Preview my screen</button>
+        <button class="btn ghost" id="reset-mm">Use default position</button>
+      </div>
+      <p class="note" id="mm-default"></p>
+    </section>
+
+    <section class="page" id="page-logs">
+      <h1 class="title">Logs and testing</h1>
+      <div class="cta">
+        <div><b>Game logs</b><small>Each game saves what the app saw and decided, plus minimap snapshots. The last 5 games are kept.</small></div>
+        <button class="btn" id="open-logs">Open logs folder</button>
+      </div>
+      <div class="cta">
+        <div><b>Test on a recording</b><small>Runs the minimap reader on a saved game video. Results show on the Live page.</small></div>
+        <span class="actions tight"><button class="btn" id="test-open">Choose video</button><button class="btn ghost" id="test-stop">Stop test</button></span>
+      </div>
+      <pre class="log" id="log"></pre>
+    </section>
+  </main>
+</div>
 <script src="control.js"></script>
 </body>
 </html>

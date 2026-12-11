@@ -1,98 +1,171 @@
 const $ = (id) => document.getElementById(id);
-let S = null, lastState = null;
-const pv = $('preview'), pctx = pv.getContext('2d');
+const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+let S = null, lastState = null, lastCallKey = '';
+
+/* ---------- navigation ---------- */
+for (const b of document.querySelectorAll('.nav')) {
+  b.onclick = () => {
+    document.querySelectorAll('.nav').forEach((n) => n.classList.toggle('active', n === b));
+    document.querySelectorAll('.page').forEach((p) => p.classList.toggle('active', p.id === 'page-' + b.dataset.page));
+  };
+}
+
+/* ---------- settings ---------- */
+const set = (patch) => hj.invoke('settings:set', patch).then((d) => { S.settings = d; });
 
 async function load() {
   S = await hj.invoke('settings:get');
   const s = S.settings;
-  $('mx').value = s.minimap.x; $('my').value = s.minimap.y; $('ms').value = s.minimap.size;
-  $('calls').checked = s.callsEnabled; $('voice').checked = s.voice; $('ghosts').checked = s.showGhosts;
-  $('hidecap').checked = s.hideFromCapture; $('fps').value = s.captureFps;
+  $('mx').value = s.minimap.x; $('my').value = s.minimap.y; $('ms').value = s.minimap.size; $('fps').value = s.captureFps;
+  $('mm-default').textContent = `Default for your ${S.screen.w}×${S.screen.h} screen: left ${S.defaults.x}, top ${S.defaults.y}, size ${S.defaults.size}.`;
+  $('calls').checked = s.callsEnabled !== false; $('ghosts').checked = s.showGhosts !== false;
+  $('voice').checked = !!s.voice; $('hidecap').checked = !!s.hideFromCapture;
   const v = s.visible || {};
   $('v-stats').checked = v.stats !== false; $('v-build').checked = v.build !== false; $('v-call').checked = v.call !== false;
+  $('voice-rate').value = s.voiceRate; $('voice-vol').value = s.voiceVolume; showRange();
+  await loadVoices();
 }
-load().then(loadVoices);
+load();
 
-async function loadVoices() {
-  const r = await hj.invoke('voice:list');
-  const sel = $('voice-id');
-  sel.innerHTML = r.voices.map((v) => `<option value="${v.id}">${v.label}</option>`).join('');
-  sel.value = S.settings.voiceId;
-  $('voice-rate').value = S.settings.voiceRate; $('voice-vol').value = S.settings.voiceVolume;
-  $('voice-status').textContent = r.available ? '' : 'Natural voice not installed — using Windows voice';
+const saveMinimap = () => set({ minimap: { x: +$('mx').value, y: +$('my').value, size: +$('ms').value } });
+for (const id of ['mx', 'my', 'ms']) $(id).addEventListener('change', saveMinimap);
+$('fps').onchange = (e) => set({ captureFps: Math.max(2, Math.min(15, +e.target.value || 5)) });
+$('reset-mm').onclick = () => { $('mx').value = S.defaults.x; $('my').value = S.defaults.y; $('ms').value = S.defaults.size; saveMinimap(); };
+$('calls').onchange = (e) => set({ callsEnabled: e.target.checked });
+$('ghosts').onchange = (e) => set({ showGhosts: e.target.checked });
+$('voice').onchange = (e) => set({ voice: e.target.checked });
+$('hidecap').onchange = (e) => set({ hideFromCapture: e.target.checked });
+for (const k of ['stats', 'build', 'call']) $('v-' + k).onchange = (e) => hj.invoke('layout:visible', { [k]: e.target.checked });
+
+function showRange() {
+  $('rate-out').textContent = (+$('voice-rate').value).toFixed(2) + '×';
+  $('vol-out').textContent = Math.round($('voice-vol').value * 100) + '%';
 }
-$('voice-id').onchange = (e) => set({ voiceId: e.target.value });
+$('voice-rate').oninput = showRange; $('voice-vol').oninput = showRange;
 $('voice-rate').onchange = (e) => set({ voiceRate: +e.target.value });
 $('voice-vol').onchange = (e) => set({ voiceVolume: +e.target.value });
-$('voice-test').onclick = async () => {
-  $('voice-status').textContent = 'Speaking…';
-  const r = await hj.invoke('voice:test');
-  $('voice-status').textContent = r === 'piper' ? '' : 'Natural voice failed (' + r + ')';
-};
 
-const set = (patch) => hj.invoke('settings:set', patch).then((d) => { S.settings = d; });
-$('save-mm').onclick = () => set({ minimap: { x: +$('mx').value, y: +$('my').value, size: +$('ms').value } });
-$('reset-mm').onclick = () => { $('mx').value = S.defaults.x; $('my').value = S.defaults.y; $('ms').value = S.defaults.size; $('save-mm').onclick(); };
-for (const id of ['mx', 'my', 'ms']) $(id).addEventListener('change', () => $('save-mm').onclick());
-$('calls').onchange = (e) => set({ callsEnabled: e.target.checked });
-$('voice').onchange = (e) => set({ voice: e.target.checked });
-$('ghosts').onchange = (e) => set({ showGhosts: e.target.checked });
-$('hidecap').onchange = (e) => set({ hideFromCapture: e.target.checked });
-$('fps').onchange = (e) => set({ captureFps: Math.max(2, Math.min(15, +e.target.value || 5)) });
+/* ---------- voices ---------- */
+async function loadVoices() {
+  const r = await hj.invoke('voice:list');
+  const box = $('voices');
+  if (!r.voices.length) { box.innerHTML = ''; $('voice-status').textContent = 'The natural voices aren’t installed, so calls use the Windows voice. Reinstall the app to add them.'; return; }
+  box.innerHTML = r.voices.map((v) => {
+    const [name, desc] = v.label.split(' — ');
+    return `<div class="voice-card${v.id === S.settings.voiceId ? ' selected' : ''}" data-id="${v.id}" role="radio" tabindex="0" aria-checked="${v.id === S.settings.voiceId}">
+      <span class="meta"><b>${esc(name)}</b><small>${esc(desc || '')}</small></span>
+      <button class="play" title="Play a sample" aria-label="Play ${esc(name)}"><svg viewBox="0 0 16 16"><path d="M4 2.5v11l9-5.5z"/></svg></button></div>`;
+  }).join('');
+  for (const card of box.querySelectorAll('.voice-card')) {
+    const pick = () => { set({ voiceId: card.dataset.id }); box.querySelectorAll('.voice-card').forEach((c) => { c.classList.toggle('selected', c === card); c.setAttribute('aria-checked', c === card); }); };
+    card.onclick = pick;
+    card.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } };
+    const play = card.querySelector('.play');
+    play.onclick = async (e) => {
+      e.stopPropagation();
+      play.classList.add('busy');
+      const res = await hj.invoke('voice:test', { voiceId: card.dataset.id });
+      play.classList.remove('busy');
+      $('voice-status').textContent = res === 'piper' ? '' : 'The natural voice didn’t start, so the Windows voice played instead (' + res + ').';
+    };
+  }
+}
+
+/* ---------- overlay layout ---------- */
 $('edit-layout').onclick = () => hj.invoke('layout:edit');
 $('reset-layout').onclick = () => hj.invoke('layout:reset');
-hj.on('editMode', (on) => { $('edit-layout').textContent = on ? 'Done' : 'Edit overlay layout'; $('edit-layout').style.background = on ? '#2f9e5b' : ''; });
-for (const k of ['stats', 'build', 'call']) $('v-' + k).onchange = (e) => hj.invoke('layout:visible', { [k]: e.target.checked });
+hj.on('editMode', (on) => { const b = $('edit-layout'); b.textContent = on ? 'Done' : 'Edit layout'; b.classList.toggle('done', on); });
+
+/* ---------- logs and testing ---------- */
+$('open-logs').onclick = () => hj.invoke('logs:open');
 $('prev-screen').onclick = () => hj.invoke('preview:screen');
 $('test-open').onclick = async () => { const p = await hj.invoke('test:open'); if (p) log('Testing on ' + p); };
-$('open-logs').onclick = () => hj.invoke('logs:open');
 $('test-stop').onclick = () => hj.invoke('test:stop');
-
-function log(msg) { $('log').textContent = (msg + '\n' + $('log').textContent).slice(0, 2000); }
+function log(msg) { $('log').textContent = (msg + '\n' + $('log').textContent).slice(0, 3000); }
 hj.on('log', log);
+
+/* ---------- live ---------- */
+const PHASE = { laning: 'Laning phase', mid: 'Mid game', late: 'Late game' };
+const LANE = { TOP: 'Top', MID: 'Mid', BOT: 'Bot' };
 
 hj.on('state', (s) => {
   lastState = s;
-  $('st-game').textContent = s.inGame ? 'In game' : s.testMode ? 'Test mode' : 'Waiting for a game';
-  $('st-game').className = 'pill' + (s.inGame || s.testMode ? ' on' : '');
-  $('st-cap').textContent = s.captureRunning ? 'Capture on' : 'Capture off';
-  $('st-cap').className = 'pill' + (s.captureRunning ? ' on' : '');
-  $('call').textContent = s.call ? `▶ ${s.call.text}` : '';
+  const st = $('status');
+  st.className = 'status' + (s.inGame ? ' on' : s.testMode ? ' test' : '');
+  $('status-text').textContent = s.inGame ? 'In game' : s.testMode ? 'Testing a recording' : 'Waiting for a game';
+  $('version').textContent = s.version ? 'Version ' + s.version : '';
+
+  const call = $('call');
+  if (s.call) {
+    const key = s.call.text + s.call.at;
+    if (key !== lastCallKey) {
+      lastCallKey = key;
+      call.textContent = s.call.text;
+      call.className = 'call fresh lvl-' + (s.call.level || 'info');
+    }
+    $('now-label').textContent = 'Your coach says';
+  } else if (!s.inGame && !s.testMode) {
+    call.textContent = 'Start a game and calls will show up here.'; call.className = 'call idle'; lastCallKey = '';
+    $('now-label').textContent = 'Your coach';
+  } else if (!lastCallKey || lastCallKey === 'quiet') {
+    lastCallKey = 'quiet';
+    call.textContent = 'Watching the map. Calls show up here when something matters.'; call.className = 'call idle';
+    $('now-label').textContent = 'Your coach';
+  } else {
+    call.classList.add('stale');
+    $('now-label').textContent = 'Last call';
+  }
+
+  const g = s.stats;
+  $('gamebar').innerHTML = g ? [
+    `<span>Game time <b>${fmt(g.gameTime)}</b></span>`,
+    `<span><b>${esc(g.me.champ)}</b>${g.me.lane ? ' ' + LANE[g.me.lane] : ''}</span>`,
+    g.phase ? `<span><b>${PHASE[g.phase]}</b></span>` : '',
+    g.enemyJungler ? `<span>Enemy jungler <b>${esc(g.enemyJungler.champ)}</b></span>` : '',
+  ].join('') : '';
+
+  const h = s.history || [];
+  $('timeline').innerHTML = h.length > 1
+    ? h.slice(1, 12).map((c) => `<li><time>${c.t != null ? fmt(c.t) : ''}</time><i class="lvl-${c.level || 'info'}"></i><span>${esc(c.text)}</span></li>`).join('')
+    : '<li class="empty">Nothing yet this game.</li>';
+
   const m = s.minimap;
   if (m) {
-    const waves = Object.values(m.waves).map((w) => `${w.lane}: ${w.state} (${w.allyCount} vs ${w.enemyCount})`).join(' · ');
-    const wv = (w) => `${w.lane}: ${w.state}`;
-    $('info').innerHTML = `Enemies visible: ${m.visibleEnemies.length} · ghosts: ${m.ghosts.length} · you: ${m.me ? `${m.me.x.toFixed(2)}, ${m.me.y.toFixed(2)} (${m.me.src})` : '?'}<br>Waves — ${waves}`;
+    const w = m.waves || {};
+    const wave = (l) => (w[l] ? `${w[l].state === 'unknown' ? 'unclear' : w[l].state.replace(/-/g, ' ')} (${w[l].allyCount} vs ${w[l].enemyCount})` : '–');
+    $('readout').innerHTML = `<dt>Enemies on map</dt><dd>${m.visibleEnemies.length} visible, ${m.ghosts.length} last seen</dd>
+      <dt>You</dt><dd>${m.me ? (m.me.src === 'icon' ? 'found by your icon' : 'following your camera') : 'not found'}</dd>
+      <dt>Top wave</dt><dd>${wave('TOP')}</dd><dt>Mid wave</dt><dd>${wave('MID')}</dd><dt>Bot wave</dt><dd>${wave('BOT')}</dd>`;
   }
 });
 
+/* ---------- minimap board ---------- */
+const pv = $('preview'), pctx = pv.getContext('2d');
 hj.on('preview', (p) => {
   const img = new Image();
   img.onload = () => {
+    $('board-empty').style.display = 'none';
     const W = pv.width;
     pctx.drawImage(img, 0, 0, W, W);
     const d = p.det;
-    const ring = (c, col) => { pctx.strokeStyle = col; pctx.lineWidth = 2; pctx.beginPath(); pctx.arc(c.x * W, c.y * W, W * 0.055, 0, 7); pctx.stroke(); };
-    d.enemies.forEach((c) => { ring(c, '#ffe600'); if (c.champ) label(c, c.champ, '#ffe600'); });
-    d.allies.forEach((c) => { ring(c, '#36ff7a'); if (c.champ) label(c, c.champ, '#36ff7a'); });
-    pctx.fillStyle = '#ff8c00'; d.enemyMinions.forEach((c) => pctx.fillRect(c.x * W - 3, c.y * W - 3, 6, 6));
-    pctx.fillStyle = '#ff40ff'; d.allyMinions.forEach((c) => pctx.fillRect(c.x * W - 3, c.y * W - 3, 6, 6));
-    if (d.camera) { pctx.strokeStyle = '#fff'; pctx.strokeRect((d.camera.x - d.camera.w / 2) * W, (d.camera.y - d.camera.h / 2) * W, d.camera.w * W, d.camera.h * W); }
-    if (lastState && lastState.minimap) {
-      for (const g of lastState.minimap.ghosts) {
-        pctx.setLineDash([5, 4]); pctx.strokeStyle = '#f5c542'; pctx.beginPath(); pctx.arc(g.x * W, g.y * W, W * 0.05, 0, 7); pctx.stroke(); pctx.setLineDash([]);
-        label(g, `${g.champ || '?'} ${Math.round(g.age)}s`, '#f5c542');
-      }
-    }
+    const ring = (c, col, dash) => { pctx.setLineDash(dash || []); pctx.strokeStyle = col; pctx.lineWidth = 2.5; pctx.beginPath(); pctx.arc(c.x * W, c.y * W, W * 0.056, 0, 7); pctx.stroke(); pctx.setLineDash([]); };
+    pctx.fillStyle = '#FF8C3A'; d.enemyMinions.forEach((c) => pctx.fillRect(c.x * W - 3, c.y * W - 3, 6, 6));
+    pctx.fillStyle = '#FF5CF0'; d.allyMinions.forEach((c) => pctx.fillRect(c.x * W - 3, c.y * W - 3, 6, 6));
+    d.allies.forEach((c) => ring(c, '#36FF7A'));
+    const vis = lastState && lastState.minimap ? lastState.minimap.visibleEnemies : d.enemies;
+    vis.forEach((c) => { ring(c, '#FFE14D'); if (c.champ) label(c, c.champ, '#FFE14D'); });
+    if (lastState && lastState.minimap) for (const g of lastState.minimap.ghosts) { ring(g, '#FFB547', [6, 4]); label(g, `${g.champ || '?'} ${Math.round(g.age)}s`, '#FFB547'); }
+    if (d.camera) { pctx.strokeStyle = 'rgba(255,255,255,.8)'; pctx.lineWidth = 1.5; pctx.strokeRect((d.camera.x - d.camera.w / 2) * W, (d.camera.y - d.camera.h / 2) * W, d.camera.w * W, d.camera.h * W); }
   };
   img.src = p.img;
 });
-
 function label(c, text, col) {
   const W = pv.width;
-  pctx.font = '12px Segoe UI';
-  pctx.fillStyle = 'rgba(0,0,0,.7)';
+  pctx.font = '600 13px "Segoe UI", sans-serif';
   const tw = pctx.measureText(text).width;
-  pctx.fillRect(c.x * W - tw / 2 - 2, c.y * W + W * 0.06, tw + 4, 15);
-  pctx.fillStyle = col; pctx.fillText(text, c.x * W - tw / 2, c.y * W + W * 0.06 + 12);
+  const x = c.x * W - tw / 2 - 5, y = c.y * W + W * 0.066;
+  pctx.fillStyle = 'rgba(10,16,27,.85)';
+  pctx.beginPath(); pctx.roundRect(x, y, tw + 10, 19, 5); pctx.fill();
+  pctx.fillStyle = col; pctx.fillText(text, x + 5, y + 14);
 }

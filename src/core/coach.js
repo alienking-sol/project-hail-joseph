@@ -69,8 +69,9 @@ class Coach {
       const spot = pickWard(st.myTeam, lane, prog);
       add('unseen', 60, `${jg.champ} unseen${jgAge == null ? '' : ` ${Math.round(jgAge)}s`} — play safe${spot ? `, ward ${spot.name}` : ''}`, { level: 'warn', spot });
     }
-    // 4. Lane opponent dead → push
-    if (st.opp && st.opp.isDead && st.opp.respawn >= 12 && lane) {
+    const laning = !st.phase || st.phase === 'laning';
+    // 4. Lane opponent dead → push (laning phase only)
+    if (laning && st.opp && st.opp.isDead && st.opp.respawn >= 12 && lane) {
       add('push', 80, `${st.opp.champ} dead (${Math.round(st.opp.respawn)}s) — push and hit the tower`, { level: 'go' });
     }
     // 5. Objectives
@@ -88,7 +89,7 @@ class Coach {
     }
 
     // ---------- Laning (wave management + recall timing) ----------
-    const laner = ['TOP', 'MIDDLE', 'BOTTOM', 'UTILITY'].includes(me.role) && me.lane;
+    const laner = laning && ['TOP', 'MIDDLE', 'BOTTOM', 'UTILITY'].includes(me.role) && me.lane;
     const t = st.gameTime;
     const opp = st.opp;
     const myWave = mm && mm.waves && me.lane ? mm.waves[me.lane] : null;

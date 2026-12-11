@@ -61,6 +61,29 @@ function objectiveTimers(gameTime, events) {
   return out;
 }
 
+// Turret names look like "Turret_T2_L_03_A": T1 = blue/ORDER, T2 = red/CHAOS;
+// L/C/R = top/mid/bot; 03 = outer, 02 = inner, 01 = inhibitor turret.
+const TURRET_LANE = { L: 'TOP', C: 'MID', R: 'BOT' };
+function towersDown(events) {
+  const out = [];
+  for (const e of events) {
+    if (e.EventName !== 'TurretKilled') continue;
+    const m = String(e.TurretKilled || '').match(/Turret_T(\d)_([LCR])_(\d\d)/);
+    if (m) out.push({ team: m[1] === '1' ? 'ORDER' : 'CHAOS', lane: TURRET_LANE[m[2]], tier: Number(m[3]), t: e.EventTime });
+  }
+  return out;
+}
+
+// Laning phase ends at 14:00 (plates fall, waves speed up) or earlier
+// once an outer turret in your lane is gone.
+function phaseOf(t, lane, towers) {
+  if (t >= 1500) return 'late';
+  if (t >= 840) return 'mid';
+  if (lane && towers.some((x) => x.lane === lane && x.tier === 3)) return 'mid';
+  if (towers.filter((x) => x.tier === 3).length >= 3) return 'mid';
+  return 'laning';
+}
+
 function compute(data, settings) {
   settings = settings || {};
   const t = data.gameData ? data.gameData.gameTime : 0;
@@ -117,8 +140,9 @@ function compute(data, settings) {
     enemiesDead: enemies.filter((p) => p.isDead).length,
     alliesDead: allies.filter((p) => p.isDead).length,
     objectives: objectiveTimers(t, events),
+    towers: towersDown(events),
     gameMode: data.gameData ? data.gameData.gameMode : '',
   };
 }
 
-module.exports = { compute, objectiveTimers, champKey, itemGold, roleOf, OBJECTIVE_RULES };
+module.exports = { phaseOf, towersDown, compute, objectiveTimers, champKey, itemGold, roleOf, OBJECTIVE_RULES };

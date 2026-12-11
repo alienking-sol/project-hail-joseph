@@ -16,6 +16,7 @@ let settings, engine, icons, live, display, voice, gamelog;
 let overlay, capture, control;
 let editMode = false, overlayHidden = false, testMode = false, captureRunning = false;
 let lastCallAt = null;
+const callHistory = [];
 
 if (!app.requestSingleInstanceLock()) app.quit();
 
@@ -41,7 +42,9 @@ function createWindows() {
   capture.loadFile(page('capture.html'));
 
   control = new BrowserWindow({
-    width: 1000, height: 840, title: 'Project Hail Joseph', autoHideMenuBar: true,
+    width: 1180, height: 800, minWidth: 940, minHeight: 640, title: 'Project Hail Joseph', autoHideMenuBar: true,
+    backgroundColor: '#0F1624', titleBarStyle: 'hidden',
+    titleBarOverlay: { color: '#0F1624', symbolColor: '#AEB9CC', height: 44 },
     webPreferences: { preload },
   });
   control.setTitle('Project Hail Joseph v' + app.getVersion());
@@ -99,7 +102,8 @@ function wireLiveClient() {
   });
   live.on('data', (data) => { engine.onLiveData(data); engine.markLiveDataTime(now()); });
   live.on('gameend', () => {
-    gamelog.stop(); if (!testMode) { stopCapture(); setOverlayVisible(false); } engine.reset(); });
+    gamelog.stop();
+    callHistory.length = 0; if (!testMode) { stopCapture(); setOverlayVisible(false); } engine.reset(); });
   live.start();
 }
 
@@ -120,9 +124,9 @@ function piperDir() {
   return app.isPackaged ? path.join(process.resourcesPath, 'piper') : path.join(__dirname, '..', '..', 'vendor', 'piper');
 }
 
-function speak(text, kind) {
+function speak(text, kind, voiceId) {
   const vol = settings.data.voiceVolume != null ? settings.data.voiceVolume : 0.9;
-  voice.configure(settings.data.voiceId, settings.data.voiceRate);
+  voice.configure(voiceId || settings.data.voiceId, settings.data.voiceRate);
   return voice.say(text, kind)
     .then((file) => { overlay.webContents.send('playAudio', { url: require('url').pathToFileURL(file).href, volume: vol }); return 'piper'; })
     .catch((e) => { overlay.webContents.send('speak', text); return 'fallback: ' + e.message; });
@@ -142,9 +146,11 @@ function tick() {
   sendItemIcons(st.build);
   gamelog.write(st, engine.det);
   if (overlay && overlay.isVisible()) overlay.webContents.send('state', st);
-  if (control && !control.isDestroyed()) control.webContents.send('state', Object.assign({ inGame: live.inGame, testMode, captureRunning }, st));
+  if (control && !control.isDestroyed()) control.webContents.send('state', Object.assign({ inGame: live.inGame, testMode, captureRunning, history: callHistory, version: app.getVersion() }, st));
   if (st.call && st.call.at !== lastCallAt) {
     lastCallAt = st.call.at;
+    callHistory.unshift({ t: st.stats ? st.stats.gameTime : null, text: st.call.text, level: st.call.level, kind: st.call.kind });
+    callHistory.length = Math.min(callHistory.length, 30);
     if (settings.data.voice) speak(st.call.text, st.call.kind);
   }
 }
@@ -167,7 +173,7 @@ function wireIpc() {
   });
   ipcMain.handle('panels:set', (_e, panels) => { settings.set({ panels }); return true; });
   ipcMain.handle('voice:list', () => ({ voices: voice.list(), available: voice.available() }));
-  ipcMain.handle('voice:test', (_e, text) => { return speak(text || "Kha'Zix spotted bot side — safe to push top", 'spotted'); });
+  ipcMain.handle('voice:test', (_e, opts) => speak("Kha'Zix spotted bot side — safe to push top", 'spotted', opts && opts.voiceId));
   ipcMain.handle('layout:edit', (_e, on) => { setEdit(on == null ? !editMode : !!on); return editMode; });
   ipcMain.handle('layout:reset', () => { settings.set({ panels: { stats: { x: 24, y: 160 }, call: { x: null, y: 110 }, build: { x: null, y: null } } }); sendLayout(); return true; });
   ipcMain.handle('layout:visible', (_e, v) => { settings.set({ visible: Object.assign({}, settings.data.visible, v) }); sendLayout(); return settings.data.visible; });
@@ -223,6 +229,7 @@ app.whenReady().then(() => {
     });
   }
   if (process.env.HJ_EDIT) setTimeout(() => setEdit(true), 1500);
+  if (process.env.HJ_PAGE) control.webContents.once('did-finish-load', () => setTimeout(() => control.webContents.executeJavaScript(`document.querySelector('[data-page="${process.env.HJ_PAGE}"]').click()`), 2000));
   if (process.env.HJ_SHOT) {
     setTimeout(async () => {
       const img = await control.webContents.capturePage();

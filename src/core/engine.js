@@ -128,6 +128,7 @@ class Engine {
       const l = this.learnedLane();
       if (l) { st.me.lane = l; st.me.role = st.me.role || { TOP: 'TOP', MID: 'MIDDLE', BOT: 'BOTTOM' }[l]; st.me.laneLearned = true; }
     }
+    if (st) st.phase = stats.phaseOf(st.gameTime, st.me.lane, st.towers || []);
     const call = this.settings.callsEnabled === false ? null : this.coach.evaluate(st || testStats(mm), mm, now);
     return { now, stats: st, minimap: mm, call, build: this._build(st, wallNow) };
   }

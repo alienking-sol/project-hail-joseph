@@ -292,3 +292,22 @@ require('readline').createInterface({ input: process.stdin }).on('line', (l) => 
   assert.strictEqual(fs.readFileSync(path.join(dir, 'starts.log'), 'utf8'), 'x'); // one process
   v._stop();
 });
+
+/* ---------- v0.6: laning phase ---------- */
+test('phase: laning ends at 14:00 or when my lane outer turret falls', () => {
+  const ev = [{ EventName: 'TurretKilled', EventTime: 600, TurretKilled: 'Turret_T2_L_03_A' }];
+  const towers = stats.towersDown(ev);
+  assert.deepStrictEqual(towers[0], { team: 'CHAOS', lane: 'TOP', tier: 3, t: 600 });
+  assert.strictEqual(stats.phaseOf(620, 'TOP', towers), 'mid');
+  assert.strictEqual(stats.phaseOf(620, 'BOT', towers), 'laning');
+  assert.strictEqual(stats.phaseOf(860, 'BOT', []), 'mid');
+  assert.strictEqual(stats.phaseOf(1600, 'BOT', []), 'late');
+});
+
+test('coach: no laning tips after laning phase', () => {
+  const st = stats.compute(game({ time: 1700, gold: 1500, opp: { isDead: true, respawn: 30 } }));
+  st.phase = 'late';
+  const mm = { me: { x: 0.09, y: 0.2 }, waves: { TOP: { state: 'crashing', clash: 0.7 } }, visibleEnemies: [{ x: 0.9, y: 0.1, champ: 'Darius' }], ghosts: [] };
+  const c = new Coach().evaluate(st, mm, 100);
+  assert.ok(!c || !['back', 'oppback', 'push', 'cannon', 'freeze', 'spike'].includes(c.kind), c && c.kind);
+});
