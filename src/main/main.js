@@ -4,12 +4,13 @@ const { Settings, defaultMinimap } = require('./settings');
 const { LiveClient } = require('./liveclient');
 const { Icons } = require('./icons');
 const { Engine } = require('../core/engine');
+const { PiperVoice } = require('./voice');
 
 const now = () => Date.now() / 1000;
 const preload = path.join(__dirname, 'preload.js');
 const page = (name) => path.join(__dirname, '..', 'renderer', name);
 
-let settings, engine, icons, live, display;
+let settings, engine, icons, live, display, voice;
 let overlay, capture, control;
 let editMode = false, overlayHidden = false, testMode = false, captureRunning = false;
 let lastCallAt = null;
@@ -111,6 +112,18 @@ function sendItemIcons(build) {
   });
 }
 
+function piperDir() {
+  return app.isPackaged ? path.join(process.resourcesPath, 'piper') : path.join(__dirname, '..', '..', 'vendor', 'piper');
+}
+
+function speak(text, kind) {
+  const vol = settings.data.voiceVolume != null ? settings.data.voiceVolume : 0.9;
+  voice.configure(settings.data.voiceId, settings.data.voiceRate);
+  return voice.say(text, kind)
+    .then((file) => { overlay.webContents.send('playAudio', { url: require('url').pathToFileURL(file).href, volume: vol }); return 'piper'; })
+    .catch((e) => { overlay.webContents.send('speak', text); return 'fallback: ' + e.message; });
+}
+
 function setEdit(on) {
   editMode = on;
   overlay.setIgnoreMouseEvents(!editMode, { forward: true });
@@ -127,7 +140,7 @@ function tick() {
   if (control && !control.isDestroyed()) control.webContents.send('state', Object.assign({ inGame: live.inGame, testMode, captureRunning }, st));
   if (st.call && st.call.at !== lastCallAt) {
     lastCallAt = st.call.at;
-    if (settings.data.voice) overlay.webContents.send('speak', st.call.text);
+    if (settings.data.voice) speak(st.call.text, st.call.kind);
   }
 }
 
@@ -146,6 +159,8 @@ function wireIpc() {
     return settings.data;
   });
   ipcMain.handle('panels:set', (_e, panels) => { settings.set({ panels }); return true; });
+  ipcMain.handle('voice:list', () => ({ voices: voice.list(), available: voice.available() }));
+  ipcMain.handle('voice:test', (_e, text) => { return speak(text || "Kha'Zix spotted bot side — safe to push top", 'spotted'); });
   ipcMain.handle('layout:edit', (_e, on) => { setEdit(on == null ? !editMode : !!on); return editMode; });
   ipcMain.handle('layout:reset', () => { settings.set({ panels: { stats: { x: 24, y: 160 }, call: { x: null, y: 110 }, build: { x: null, y: null } } }); sendLayout(); return true; });
   ipcMain.handle('layout:visible', (_e, v) => { settings.set({ visible: Object.assign({}, settings.data.visible, v) }); sendLayout(); return settings.data.visible; });
@@ -174,6 +189,7 @@ app.whenReady().then(() => {
   settings.ensureMinimap(ps.w, ps.h);
   engine = new Engine(settings.data);
   icons = new Icons(app.getPath('userData'));
+  voice = new PiperVoice(piperDir(), app.getPath('userData'));
 
   // Screen capture source for getDisplayMedia() in the capture window: primary display.
   session.defaultSession.setDisplayMediaRequestHandler((_req, cb) => {

@@ -11,7 +11,24 @@ async function load() {
   const v = s.visible || {};
   $('v-stats').checked = v.stats !== false; $('v-build').checked = v.build !== false; $('v-call').checked = v.call !== false;
 }
-load();
+load().then(loadVoices);
+
+async function loadVoices() {
+  const r = await hj.invoke('voice:list');
+  const sel = $('voice-id');
+  sel.innerHTML = r.voices.map((v) => `<option value="${v.id}">${v.label}</option>`).join('');
+  sel.value = S.settings.voiceId;
+  $('voice-rate').value = S.settings.voiceRate; $('voice-vol').value = S.settings.voiceVolume;
+  $('voice-status').textContent = r.available ? '' : 'Natural voice not installed — using Windows voice';
+}
+$('voice-id').onchange = (e) => set({ voiceId: e.target.value });
+$('voice-rate').onchange = (e) => set({ voiceRate: +e.target.value });
+$('voice-vol').onchange = (e) => set({ voiceVolume: +e.target.value });
+$('voice-test').onclick = async () => {
+  $('voice-status').textContent = 'Speaking…';
+  const r = await hj.invoke('voice:test');
+  $('voice-status').textContent = r === 'piper' ? '' : 'Natural voice failed (' + r + ')';
+};
 
 const set = (patch) => hj.invoke('settings:set', patch).then((d) => { S.settings = d; });
 $('save-mm').onclick = () => set({ minimap: { x: +$('mx').value, y: +$('my').value, size: +$('ms').value } });

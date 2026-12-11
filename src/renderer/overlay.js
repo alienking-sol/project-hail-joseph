@@ -41,6 +41,10 @@ function placePanel(name) {
 }
 
 hj.on('state', (s) => { lastState = s; if (layout && layout.edit && !s.stats) render(DEMO); else render(s); });
+let audio = null;
+hj.on('playAudio', ({ url, volume }) => {
+  try { if (audio) audio.pause(); audio = new Audio(url); audio.volume = volume == null ? 0.9 : volume; audio.play(); } catch (e) {}
+});
 hj.on('speak', (text) => {
   try { const u = new SpeechSynthesisUtterance(text.replace(/—/g, ',')); u.rate = 1.1; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) {}
 });

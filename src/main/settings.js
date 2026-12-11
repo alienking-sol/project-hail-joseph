@@ -18,6 +18,9 @@ const DEFAULTS = {
   captureFps: 5,
   callsEnabled: true,
   voice: false,
+  voiceId: 'en_US-ryan-high',
+  voiceRate: 1.1,
+  voiceVolume: 0.9,
   hideFromCapture: true,    // keeps the overlay out of screen capture (and out of OBS)
   showGhosts: true,
   showWaves: true,

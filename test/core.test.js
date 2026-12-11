@@ -242,3 +242,35 @@ test('coach: opponent hits 6 first → one warning only', () => {
   const later = coach.evaluate(st, null, 200);
   assert.ok(!later || later.kind !== 'spike');
 });
+
+/* ---------- v0.4: Piper voice ---------- */
+const os = require('os');
+const { PiperVoice, speakable } = require('../src/main/voice');
+
+test('speakable: numbers, times and dashes read naturally', () => {
+  assert.strictEqual(speakable('Wave crashed — back now (1,350g)', 'none'), 'Wave crashed. back now (1350 gold).');
+  assert.strictEqual(speakable('Dragon in 0:45 — get there', 'none'), 'Dragon in 45 seconds. get there.');
+  assert.match(speakable("Kha'Zix near you", 'jungler'), /^(Careful|Watch out|Heads up), Kha'Zix near you\.$/);
+});
+
+test('PiperVoice: one long-running process, clips cached by text', { skip: process.platform === 'win32' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-piper-'));
+  fs.mkdirSync(path.join(dir, 'voices'));
+  fs.writeFileSync(path.join(dir, 'voices', 'en_US-ryan-high.onnx'), '');
+  // fake piper: each stdin line → a wav file in --output_dir, path printed to stdout
+  fs.writeFileSync(path.join(dir, 'piper'), `#!/usr/bin/env node
+const a = process.argv; const out = a[a.indexOf('--output_dir') + 1]; let n = 0;
+fs = require('fs'); fs.appendFileSync(${JSON.stringify(path.join(dir, 'starts.log'))}, 'x');
+require('readline').createInterface({ input: process.stdin }).on('line', (l) => { const f = out + '/' + (n++) + '.wav'; fs.writeFileSync(f, l); console.log(f); });
+`, { mode: 0o755 });
+  const v = new PiperVoice(dir, dir);
+  v.configure('en_US-ryan-high', 1.1);
+  const a = await v.say('Wave crashed — back now (1,350g)', 'none');
+  const b = await v.say('Dragon in 0:45 — get there', 'none');
+  const c = await v.say('Wave crashed — back now (1,350g)', 'none');
+  assert.strictEqual(a, c);                                    // cached
+  assert.notStrictEqual(a, b);
+  assert.strictEqual(fs.readFileSync(b, 'utf8'), 'Dragon in 45 seconds. get there.');
+  assert.strictEqual(fs.readFileSync(path.join(dir, 'starts.log'), 'utf8'), 'x'); // one process
+  v._stop();
+});

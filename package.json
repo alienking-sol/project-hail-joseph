@@ -1,7 +1,7 @@
 {
   "name": "project-hail-joseph",
   "productName": "Project Hail Joseph",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "League of Legends live coach overlay: stats, minimap reading, wave and macro calls.",
   "main": "src/main/main.js",
   "author": "Foster",
@@ -20,9 +20,32 @@
   "build": {
     "appId": "com.foster.hailjoseph",
     "productName": "Project Hail Joseph",
-    "files": ["src/**/*", "package.json"],
-    "directories": { "output": "dist" },
-    "win": { "target": ["nsis"], "artifactName": "ProjectHailJoseph-Setup-${version}.${ext}" },
-    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true, "perMachine": false }
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "artifactName": "ProjectHailJoseph-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false
+    },
+    "extraResources": [
+      {
+        "from": "vendor/piper",
+        "to": "piper",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ]
   }
 }

@@ -8,12 +8,50 @@ on:
 jobs:
   build:
     runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+
+      # Piper natural voice: engine from GitHub, voice models from Hugging Face (rhasspy/piper-voices)
+      - name: Cache Piper
+        id: piper-cache
+        uses: actions/cache@v4
+        with:
+          path: vendor/piper
+          key: piper-2023.11.14-2-voices-v1
+      - name: Download Piper and voices
+        if: steps.piper-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p vendor
+          curl -sSL -o piper.zip https://github.com/rhasspy/piper/releases/download/2023.11.14-2/piper_windows_amd64.zip
+          unzip -q piper.zip -d vendor
+          mkdir -p vendor/piper/voices
+          HF=https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en
+          for v in en_US/ryan/high/en_US-ryan-high en_US/lessac/medium/en_US-lessac-medium en_GB/alan/medium/en_GB-alan-medium en_US/amy/medium/en_US-amy-medium; do
+            name=$(basename $v)
+            curl -sSL -o vendor/piper/voices/$name.onnx "$HF/$v.onnx"
+            curl -sSL -o vendor/piper/voices/$name.onnx.json "$HF/$v.onnx.json"
+          done
+          ls -la vendor/piper/voices
+      - name: Voice smoke test
+        run: |
+          mkdir -p voice-test
+          for m in vendor/piper/voices/*.onnx; do
+            echo "Careful, Kha'Zix near you. Wave crashed, back now with 1350 gold." | ./vendor/piper/piper.exe --model "$m" --output_file "voice-test/$(basename $m .onnx).wav" --length_scale 0.9 --quiet
+          done
+          ls -la voice-test
+          test $(stat -c %s voice-test/en_US-ryan-high.wav) -gt 50000
+      - uses: actions/upload-artifact@v4
+        with:
+          name: voice-samples
+          path: voice-test/*.wav
+
       - run: npm ci
       - run: npm test
       - run: npm run dist
