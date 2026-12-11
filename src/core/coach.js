@@ -54,6 +54,9 @@ class Coach {
     const jg = st.enemyJungler;
     const jgTrack = jg && !jg.isDead && mm ? findTrack(mm, jg.champKey) : null;
     const jgAge = jgTrack ? jgTrack.age : null;           // 0 = visible now
+    // grouped with your team (2+ allies close): jungler alerts are noise in a fight
+    const grouped = !!(myPos && mm && mm.allies && mm.allies.filter((a) => dist(a, myPos) < 0.15 && dist(a, myPos) > 0.01).length >= 2);
+    const inLane = zone === 'TOP' || zone === 'MID' || zone === 'BOT';
     const justSpotted = jgAge === 0 && (this.prevJgAge == null || this.prevJgAge >= 10);
     this.prevJgAge = jg && !jg.isDead ? jgAge : null;
 
@@ -62,16 +65,17 @@ class Coach {
     const arrived = jgNear && this.jgNearSince == null && now - this.jgAwaySince >= 12;
     if (jgNear) { if (this.jgNearSince == null) this.jgNearSince = now; }
     else if (this.jgNearSince != null) { this.jgNearSince = null; this.jgAwaySince = now; }
-    if (arrived) {
+    if (arrived && !grouped) {
       add('jungler', 100, `${jg.champ} near you${jgAge < 1 ? '' : ` (${Math.round(jgAge)}s ago)`}`, { level: 'danger', urgent: true });
     }
     // 2. Jungler just spotted far away → window to play
-    if (justSpotted && myPos && dist(jgTrack, myPos) > c.spottedFarDist) {
-      const where = ZONE_NAME[zoneOf(jgTrack)] || sideOf(jgTrack);
-      add('spotted', 70, `${jg.champ} spotted ${where === 'in jungle' ? sideOf(jgTrack) : where} — safe to push ${LANE_NAME[lane] || 'your lane'}`, { level: 'go' });
+    if (justSpotted && myPos && inLane && !grouped && dist(jgTrack, myPos) > c.spottedFarDist) {
+      const z = zoneOf(jgTrack);
+      const where = z === 'RIVER' ? `in ${sideOf(jgTrack).replace(' side', '')}-side river` : z === 'JUNGLE' ? `in the ${sideOf(jgTrack)} jungle` : ZONE_NAME[z] || sideOf(jgTrack);
+      add('spotted', 70, `${jg.champ} spotted ${where} — safe to push ${LANE_NAME[lane]}`, { level: 'go' });
     }
     // 3. Jungler unseen a long time while I'm pushed up
-    if (jg && !jg.isDead && (jgAge == null ? st.gameTime > 210 : jgAge >= c.unseenAge) && prog != null && prog > 0.6) {
+    if (jg && !jg.isDead && !grouped && inLane && (jgAge == null ? st.gameTime > 210 : jgAge >= c.unseenAge) && prog != null && prog > 0.6) {
       const spot = pickWard(st.myTeam, lane, prog);
       add('unseen', 60, `${jg.champ} unseen${jgAge == null ? '' : ` ${Math.round(jgAge)}s`} — play safe${spot ? `, ward ${spot.name}` : ''}`, { level: 'warn', spot });
     }

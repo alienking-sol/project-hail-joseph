@@ -19,6 +19,7 @@
     <button class="nav" data-page="coach"><svg viewBox="0 0 24 24"><path d="M4 5h16v10H8l-4 4z"/><path d="M8 9h8M8 12h5"/></svg>Coaching</button>
     <button class="nav" data-page="voice"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Voice</button>
     <button class="nav" data-page="overlay"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2"/><rect x="6" y="7" width="6" height="4" rx="1"/><rect x="14" y="12" width="4" height="4" rx="1"/></svg>Overlay</button>
+    <button class="nav" data-page="appearance"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18c1.5 0 2-1 2-2s-1-1.5-1-2.5S14 15 15.5 15H18a3 3 0 0 0 3-3 9 9 0 0 0-9-9z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="14.5" cy="7" r="1"/></svg>Appearance</button>
     <button class="nav" data-page="minimap"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 18 18 4M9 20c0-3 2-5 5-5"/></svg>Minimap</button>
     <button class="nav" data-page="logs"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 15h7M9 7h3"/></svg>Logs and testing</button>
     <button class="nav" data-page="about"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>About</button>
@@ -124,6 +125,35 @@
       <p class="note">Shortcuts: Ctrl+Shift+L edits the layout, Ctrl+Shift+H hides or shows the overlay.</p>
     </section>
 
+    <section class="page wide" id="page-appearance">
+      <h1 class="title">Appearance</h1>
+      <div class="appear">
+        <div>
+          <h2 class="h2">Last-seen markers</h2>
+          <div class="group">
+            <div class="row static"><span><b>Colour</b><small id="color-msg">Reds and blues are blocked so markers are never mistaken for champion icons</small></span><span class="swatches" id="sw-marker"></span></div>
+            <label class="row"><span><b>Opacity</b></span><span class="range"><input type="range" id="st-markerOpacity" min="0.3" max="1" step="0.05"><output></output></span></label>
+            <label class="row"><span><b>Size</b></span><span class="range"><input type="range" id="st-markerSize" min="0.6" max="1.8" step="0.05"><output></output></span></label>
+            <div class="row static"><span><b>Style</b></span><span class="seg" id="seg-markerStyle"><button data-v="dashed">Dashed ring</button><button data-v="solid">Solid ring</button><button data-v="dot">Dot</button></span></div>
+            <div class="row static"><span><b>Label</b></span><span class="seg" id="seg-markerLabel"><button data-v="both">Name and time</button><button data-v="name">Name</button><button data-v="time">Time</button><button data-v="none">None</button></span></div>
+            <label class="row"><span><b>Stays on the map for</b><small>Markers fade over this time, then disappear</small></span><span class="range"><input type="range" id="st-markerFade" min="10" max="120" step="5"><output></output></span></label>
+          </div>
+          <h2 class="h2">Panels</h2>
+          <div class="group">
+            <label class="row"><span><b>Background opacity</b><small>Stats, item build and call banner</small></span><span class="range"><input type="range" id="st-panelOpacity" min="0.3" max="1" step="0.05"><output></output></span></label>
+            <label class="row"><span><b>Size</b></span><span class="range"><input type="range" id="st-panelScale" min="0.75" max="1.5" step="0.05"><output></output></span></label>
+            <div class="row static"><span><b>Ward and objective highlight</b><small>Pulsing ring on the minimap for the current call</small></span><span class="swatches" id="sw-spot"></span></div>
+          </div>
+          <div class="actions"><button class="btn ghost" id="st-reset">Reset appearance</button></div>
+        </div>
+        <aside class="preview-box">
+          <canvas id="st-preview" width="440" height="440"></canvas>
+          <div class="mini-panel" id="st-panel"><span>CS / min</span><b>7.4</b></div>
+          <p class="note">Preview. Changes apply to the overlay right away.</p>
+        </aside>
+      </div>
+    </section>
+
     <section class="page" id="page-minimap">
       <h1 class="title">Minimap</h1>
       <p class="lede">The reader needs to know exactly where your minimap sits on screen. When it's right, the Live page shows the map edge to edge.</p>
@@ -168,7 +198,9 @@
     </section>
   </main>
 </div>
+<script src="../core/style.js"></script>
 <script src="control.js"></script>
+<script src="appearance.js"></script>
 <script src="profile.js"></script>
 </body>
 </html>

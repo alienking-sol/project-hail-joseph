@@ -25,6 +25,7 @@ const DEFAULTS = {
   showGhosts: true,
   showWaves: true,
   ghostMaxAge: 45,
+  style: {},                // overlay appearance; see src/core/style.js for defaults and limits
   csTarget: {},
   panels: { stats: { x: 24, y: 160 }, call: { x: null, y: 110 }, build: { x: null, y: null } },
   visible: { stats: true, build: true, call: true },

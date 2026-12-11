@@ -1,5 +1,6 @@
 /* In-game overlay: stats panel, coach call banner, minimap layer. */
 let layout = null;
+const style = () => (layout && layout.style) || HJStyle.DEFAULT_STYLE;
 let icons = {};          // itemId -> data URL
 let lastState = null;
 hj.on('itemIcons', (m) => { Object.assign(icons, m); if (lastState) render(lastState); });
@@ -18,6 +19,7 @@ hj.on('layout', (l) => {
   mm.style.left = l.minimap.x + 'px'; mm.style.top = l.minimap.y + 'px';
   mm.style.width = l.minimap.size + 'px'; mm.style.height = l.minimap.size + 'px';
   mm.width = Math.round(l.minimap.size * dpr); mm.height = Math.round(l.minimap.size * dpr);
+  document.documentElement.style.setProperty('--pa', String(style().panelOpacity));
   for (const n of ['stats', 'call', 'build']) {
     placePanel(n);
     const el = document.querySelector(`[data-panel="${n}"]`);
@@ -35,7 +37,9 @@ function placePanel(name) {
     const m = layout.minimap;
     p = { x: Math.round(m.x + m.size - 300), y: Math.round(m.y - 270) };
   }
-  el.style.transform = name === 'call' && p.x == null ? 'translateX(-50%)' : 'none';
+  const sc = style().panelScale;
+  el.style.transformOrigin = name === 'call' && p.x == null ? 'top center' : 'top left';
+  el.style.transform = (name === 'call' && p.x == null ? 'translateX(-50%) ' : '') + `scale(${sc})`;
   el.style.left = p.x != null ? p.x + 'px' : name === 'call' ? '50%' : '24px';
   if (p.y != null) el.style.top = p.y + 'px';
 }
@@ -69,8 +73,9 @@ function render(s) {
     callEl.className = `panel call lvl-${s.call.level || 'info'}`;
     callEl.querySelector('.tag').textContent = s.call.kind;
     callEl.querySelector('.text').textContent = s.call.text;
-    if (layout && layout.panels.call && layout.panels.call.x != null) callEl.style.transform = 'none';
-    else callEl.style.transform = 'translateX(-50%)';
+    const sc = style().panelScale;
+    if (layout && layout.panels.call && layout.panels.call.x != null) callEl.style.transform = `scale(${sc})`;
+    else callEl.style.transform = `translateX(-50%) scale(${sc})`;
   } else if (!document.body.classList.contains('edit')) callEl.className = 'panel call hidden';
   for (const el of document.querySelectorAll('[data-panel]')) el.classList.toggle('off', !!el.dataset.off);
 
@@ -84,30 +89,12 @@ function drawMinimap(s) {
   const m = s.minimap;
   // NOTE: no pure red/blue here — keeps our drawings from looking like champions to the detector
   if (layout.showGhosts) {
-    // Thin marker + small text, no filled box: keeps the real minimap readable
-    // (and readable to the minimap reader, in case the overlay ends up in the capture).
-    for (const g of m.ghosts) {
-      const a = Math.max(0.35, 1 - g.age / 45);
-      const x = g.x * W, y = g.y * W, r = W * 0.045;
-      mctx.globalAlpha = a;
-      mctx.strokeStyle = '#F2B65A'; mctx.lineWidth = Math.max(1.5, W / 220);
-      mctx.setLineDash([3, 3]);
-      mctx.beginPath(); mctx.arc(x, y, r, 0, Math.PI * 2); mctx.stroke();
-      mctx.setLineDash([]);
-      const label = `${g.champ ? g.champ.slice(0, 6) + ' ' : ''}${Math.round(g.age)}s`;
-      mctx.font = `600 ${Math.round(W / 26)}px Segoe UI`;
-      mctx.lineWidth = 3; mctx.strokeStyle = 'rgba(0,0,0,0.85)';
-      const tw = mctx.measureText(label).width;
-      mctx.strokeText(label, x - tw / 2, y + r + W / 26);
-      mctx.fillStyle = '#F2B65A';
-      mctx.fillText(label, x - tw / 2, y + r + W / 26);
-      mctx.globalAlpha = 1;
-    }
+    for (const g of m.ghosts) HJStyle.drawMarker(mctx, g, W, style());
   }
   // ward / objective spot for the current call
   if (s.call && s.call.spot) {
     const x = s.call.spot.x * W, y = s.call.spot.y * W;
-    mctx.strokeStyle = '#7cf0a0'; mctx.lineWidth = Math.max(2, W / 140);
+    mctx.strokeStyle = style().spotColor; mctx.lineWidth = Math.max(2, W / 140);
     const t = (Date.now() / 300) % (Math.PI * 2);
     mctx.beginPath(); mctx.arc(x, y, W * (0.03 + 0.01 * Math.sin(t)), 0, Math.PI * 2); mctx.stroke();
   }
@@ -120,8 +107,10 @@ document.addEventListener('mousedown', (e) => {
   const el = e.target.closest('[data-panel]');
   if (!el) return;
   const r = el.getBoundingClientRect();
-  el.style.transform = 'none';
+  el.style.transformOrigin = 'top left';
+  el.style.transform = `scale(${style().panelScale})`;
   el.style.left = r.left + 'px';
+  el.style.top = r.top + 'px';
   drag = { el, dx: e.clientX - r.left, dy: e.clientY - r.top };
 });
 document.addEventListener('mousemove', (e) => {

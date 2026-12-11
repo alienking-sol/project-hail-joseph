@@ -4,6 +4,7 @@ const { Settings, defaultMinimap } = require('./settings');
 const { LiveClient } = require('./liveclient');
 const { Icons } = require('./icons');
 const { Engine } = require('../core/engine');
+const { sanitize: sanitizeStyle } = require('../core/style');
 const { PiperVoice } = require('./voice');
 const { GameLog } = require('./gamelog');
 const { ProfileService } = require('./profile-service');
@@ -80,6 +81,7 @@ function overlayLayout() {
     minimap: { x: m.x / s, y: m.y / s, size: m.size / s },
     panels: settings.data.panels, edit: editMode, visible: settings.data.visible || {},
     showGhosts: settings.data.showGhosts, showWaves: settings.data.showWaves, voice: settings.data.voice,
+    style: sanitizeStyle(settings.data.style),
   };
 }
 
@@ -187,7 +189,9 @@ function wireIpc() {
 
   ipcMain.handle('settings:get', () => ({ settings: settings.data, screen: physicalSize(), scale: display.scaleFactor, defaults: defaultMinimap(physicalSize().w, physicalSize().h) }));
   ipcMain.handle('settings:set', (_e, patch) => {
+    if (patch && patch.style) patch.style = sanitizeStyle(Object.assign({}, settings.data.style, patch.style));
     settings.set(patch);
+    settings.data.ghostMaxAge = sanitizeStyle(settings.data.style).markerFade;
     engine.settings = settings.data;
     overlay.setContentProtection(!!settings.data.hideFromCapture);
     sendLayout();
@@ -229,6 +233,7 @@ app.whenReady().then(() => {
   settings = new Settings(app.getPath('userData'));
   const ps = physicalSize();
   settings.ensureMinimap(ps.w, ps.h);
+  settings.data.ghostMaxAge = sanitizeStyle(settings.data.style).markerFade;
   engine = new Engine(settings.data);
   icons = new Icons(app.getPath('userData'));
   voice = new PiperVoice(piperDir(), app.getPath('userData'));

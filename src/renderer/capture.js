@@ -60,7 +60,7 @@ function step() {
   fctx.drawImage(video, r.x, r.y, r.s, r.s, 0, 0, N, N);
   const img = fctx.getImageData(0, 0, N, N);
   const det = D.detect(img.data, { size: N, staticMask: sm.ready() ? sm.mask : null });
-  sm.update(det.cls);
+  if (!det.notMinimap) sm.update(det.cls);
   delete det.cls;
   if (!sm.ready()) { det.enemyMinions = []; det.allyMinions = []; }
   if (templates) {
@@ -68,9 +68,10 @@ function step() {
     identify(det.allies, templates.allies);
   }
   hj.send('detections', det);
-  if (cfg.mode === 'screen' && performance.now() - lastLogFrame > 5000) {
+  if (cfg.mode === 'screen' && performance.now() - lastLogFrame > 10000) {
+    // lossless: JPEG washes out the thin champion rings, which made snapshots useless for checking the reader
     lastLogFrame = performance.now();
-    hj.send('logframe', frame.toDataURL('image/jpeg', 0.8));
+    hj.send('logframe', frame.toDataURL('image/png'));
   }
   if (previewOn && performance.now() - lastPreview > 400) {
     lastPreview = performance.now();
@@ -146,6 +147,8 @@ function identify(dets, temps) {
     const px = iconAt(d);
     return temps.map((t) => Math.min(...t.variants.map((v) => cost(px, v))));
   });
+  // full appearance table: the tracker weighs it against movement to keep identities stable
+  dets.forEach((d, i) => { d.costs = {}; temps.forEach((t, j) => { d.costs[t.key] = Math.round(table[i][j] * 1000) / 1000; }); });
   const pairs = [];
   table.forEach((row, i) => {
     const sorted = row.slice().sort((x, y) => x - y);

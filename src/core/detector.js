@@ -58,7 +58,7 @@
     return I[y1 * w + x1] - I[y0 * w + x1] - I[y1 * w + x0] + I[y0 * w + x0];
   }
 
-  function findRings(cls, n, val, o) {
+  function findRings(cls, n, val, o, minScore, maxOut) {
     const R = o.ringRadius, K = o.ringSamples;
     const offs = [];
     for (let k = 0; k < K; k++) {
@@ -82,7 +82,8 @@
           }
         }
         const score = hit / K;
-        if (score >= (val === RED ? o.enemyRingMin : o.allyRingMin)) cands.push({ cx, cy, score });
+        const need = minScore != null ? minScore : (val === RED ? o.enemyRingMin : o.allyRingMin);
+        if (score >= need) cands.push({ cx, cy, score });
       }
     }
     // non-max suppression
@@ -90,7 +91,7 @@
     const out = [];
     for (const c of cands) {
       if (out.every((d) => (d.cx - c.cx) ** 2 + (d.cy - c.cy) ** 2 > R * R)) out.push(c);
-      if (out.length >= 5) break; // at most 5 per team
+      if (out.length >= (maxOut || 5)) break; // at most 5 per team
     }
     return out;
   }
@@ -116,11 +117,42 @@
           seen[k] = 1; stack.push(k);
         }
       }
-      if (area < o.minionMinArea || area > o.minionMaxArea) continue;
-      if (x1 - x0 + 1 > o.minionMaxSide || y1 - y0 + 1 > o.minionMaxSide) continue;
+      if (area < o.minionMinArea) continue;
+      const cw = x1 - x0 + 1, ch = y1 - y0 + 1;
+      // a line of touching minion dots: thin, not too big → split into dots along its length
+      const chain = (cw > o.minionMaxSide || ch > o.minionMaxSide || area > o.minionMaxArea) &&
+        Math.min(cw, ch) <= 7 && area <= 160 && Math.max(cw, ch) <= 40;
+      if (!chain && (area > o.minionMaxArea || cw > o.minionMaxSide || ch > o.minionMaxSide)) continue;
+      if (chain) {
+        const k = Math.max(2, Math.round(area / 13));
+        for (let q = 0; q < k; q++) {
+          const f = (q + 0.5) / k;
+          const px = cw >= ch ? x0 + f * cw : sx / area, py = cw >= ch ? sy / area : y0 + f * ch;
+          if (exclude.some((c) => (c.cx - px) ** 2 + (c.cy - py) ** 2 < R2)) continue;
+          if (staticMask && staticMask[Math.round(py) * n + Math.round(px)]) continue;
+          dots.push({ cx: px, cy: py });
+        }
+        continue;
+      }
       const cx = sx / area, cy = sy / area;
       if (exclude.some((c) => (c.cx - cx) ** 2 + (c.cy - cy) ** 2 < R2)) continue;
       if (staticMask && staticMask[Math.round(cy) * n + Math.round(cx)]) continue;
+      // minions are small, solid, roughly round dots on plain ground;
+      // pieces of champion portraits are ragged and sit among other coloured pixels
+      const w = x1 - x0 + 1, h = y1 - y0 + 1;
+      if (area / (w * h) < 0.45) continue;
+      if (Math.max(w, h) > 2.2 * Math.min(w, h) + 1) continue;
+      let busy = 0, tot = 0;
+      const rr = Math.max(w, h) / 2 + 2.5;
+      for (let k = 0; k < 16; k++) {
+        const a = (Math.PI * 2 * k) / 16;
+        const x = Math.round(cx + rr * Math.cos(a)), y = Math.round(cy + rr * Math.sin(a));
+        if (x < 0 || y < 0 || x >= n || y >= n) continue;
+        tot++;
+        const c = cls[y * n + x];
+        if (c !== NONE && c !== val) busy++;          // the other team's colour right next to it: part of an icon
+      }
+      if (tot && busy / tot > 0.25) continue;
       dots.push({ cx, cy });
     }
     return dots;
@@ -161,13 +193,33 @@
     return { x: (x0 + x1) / 2 / n, y: (y0 + y1) / 2 / n, w: (x1 - x0) / n, h: (y1 - y0) / n };
   }
 
+  // Share of the crop's outer frame that is near-black. A real minimap has its
+  // dark border (0.87+ in Foster's games); loading and end-of-game screens don't (0.84 and lower).
+  function borderDark(rgba, n) {
+    let dark = 0, tot = 0;
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      if (x >= 4 && x < n - 4 && y >= 4 && y < n - 4) continue;
+      const p = (y * n + x) * 4;
+      if ((rgba[p] + rgba[p + 1] + rgba[p + 2]) / 3 < 45) dark++;
+      tot++;
+    }
+    return dark / tot;
+  }
+
   function detect(rgba, opts) {
     const o = Object.assign({}, DEFAULTS, opts || {});
     const n = o.size;
+    const frame = borderDark(rgba, n);
+    if (frame < (o.minBorderDark || 0.86)) {
+      return { notMinimap: true, frame, enemies: [], allies: [], enemyMinions: [], allyMinions: [], camera: null, cls: new Uint8Array(n * n) };
+    }
     const cls = classify(rgba, n);
     const enemies = findRings(cls, n, RED, o);
     const allies = findRings(cls, n, BLUE, o);
-    const champs = enemies.concat(allies);
+    // faint rings (partly covered icons) aren't reported as champions, but their
+    // insides must not be counted as minions either
+    const faint = findRings(cls, n, RED, o, 0.22, 12).concat(findRings(cls, n, BLUE, o, 0.22, 12));
+    const champs = enemies.concat(allies, faint);
     const sm = o.staticMask || null;
     const enemyMinions = findDots(cls, n, RED, champs, o, sm);
     const allyMinions = findDots(cls, n, BLUE, champs, o, sm);
@@ -219,5 +271,5 @@
     ready() { return this.samples >= 5; }
   }
 
-  return { detect, classify, StaticMask, DEFAULTS, RED, BLUE, WHITE };
+  return { detect, classify, borderDark, StaticMask, DEFAULTS, RED, BLUE, WHITE };
 });

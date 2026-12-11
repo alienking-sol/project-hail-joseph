@@ -3,6 +3,7 @@
  */
 const stats = require('./stats');
 const { EnemyTracker } = require('./tracker');
+const { ChampionTracker } = require('./champtracker');
 const { waveStates } = require('./waves');
 const { Coach } = require('./coach');
 const { buildFor } = require('./itembuild');
@@ -12,7 +13,9 @@ const { features } = require('./features');
 class Engine {
   constructor(settings) {
     this.settings = settings || {};
-    this.tracker = new EnemyTracker();
+    this.tracker = new EnemyTracker();          // fallback: anonymous tracks when champion icons aren't available
+    this.champs = new ChampionTracker();        // main: one slot per enemy champion
+    this.sawCosts = false;
     this.feats = features();
     this.coach = new Coach(this.settings.coach, this.feats);
     this.st = null;
@@ -21,7 +24,7 @@ class Engine {
     this.lastGameTime = 0;
   }
 
-  reset() { this.tracker.reset(); this.coach = new Coach(this.settings.coach, this.feats); this.st = null; this.det = null; this.goldHist = []; this.waveHist = null; this.waves = null; this.laneVotes = null; this.buildCache = null; }
+  reset() { this.tracker.reset(); this.champs.reset(); this.sawCosts = false; this.coach = new Coach(this.settings.coach, this.feats); this.st = null; this.det = null; this.goldHist = []; this.waveHist = null; this.waves = null; this.laneVotes = null; this.buildCache = null; }
 
   // Gold you're generating right now: change in (current gold + item value) over the last 60s
   _gpm(st) {
@@ -40,14 +43,23 @@ class Engine {
     if (st) {
       this.lastGameTime = st.gameTime;
       for (const e of st.enemies) this.tracker.setDead(e.champKey, e.isDead);
+      if (st.enemies.length) this.champs.setRoster(st.enemies.map((e) => e.champKey), st.myTeam === 'ORDER' ? 'CHAOS' : 'ORDER');
+      for (const e of st.enemies) this.champs.setDead(e.champKey, e.isDead, st.gameTime);
     }
   }
 
   // det from detector (+ champ identities), wallNow in seconds
   onDetections(det, wallNow) {
+    // Loading screen, end-of-game screen, or the first seconds before the map is up:
+    // reading them created bogus markers at game start.
+    if (this.st && this.st.gameTime < 3) return;
     this.det = det;
     this.detAt = wallNow;
-    this.tracker.update(det.enemies, this.clock(wallNow), det.allies);
+    if (det.notMinimap) return;
+    const now = this.clock(wallNow);
+    if (det.enemies.some((d) => d.costs)) this.sawCosts = true;
+    if (this.useChamps()) this.champs.update(det.enemies, now, det.allies);
+    else this.tracker.update(det.enemies, now, det.allies);
     const myTeam = this.st ? this.st.myTeam : (this.settings.testTeam || 'ORDER');
     this.waves = this._smoothWaves(waveStates(det, myTeam));
     this._learnLane(det);
@@ -74,6 +86,8 @@ class Engine {
     const [best, n] = Object.entries(c).sort((a, b) => b[1] - a[1])[0];
     return n / tot >= 0.5 && best !== 'JUNGLE' ? best : null;
   }
+
+  useChamps() { return this.champs.ready() && this.sawCosts; }
 
   // game clock if we have it, else wall clock (test-video mode)
   clock(wallNow) {
@@ -113,7 +127,7 @@ class Engine {
   state(wallNow) {
     const now = this.clock(wallNow);
     const st = this.st;
-    const det = this.det && wallNow - this.detAt < 3 ? this.det : null;
+    const det = this.det && wallNow - this.detAt < 3 && !this.det.notMinimap ? this.det : null;
     let mm = null;
     if (det) {
       const myTeam = st ? st.myTeam : (this.settings.testTeam || 'ORDER');
@@ -121,8 +135,9 @@ class Engine {
       mm = {
         me: meDet ? { x: meDet.x, y: meDet.y, src: 'icon' } : det.camera ? { x: det.camera.x, y: det.camera.y, src: 'camera' } : null,
         waves: this.waves || waveStates(det, myTeam),
-        visibleEnemies: this.tracker.visible(),
-        ghosts: this.feats.lastSeenMarkers ? this.tracker.ghosts(now, this.settings.ghostMaxAge || 45) : [],
+        visibleEnemies: (this.useChamps() ? this.champs : this.tracker).visible(),
+        allies: det.allies || [],
+        ghosts: this.feats.lastSeenMarkers ? (this.useChamps() ? this.champs : this.tracker).ghosts(now, this.settings.ghostMaxAge || 45) : [],
         camera: det.camera,
       };
     }

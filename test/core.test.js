@@ -423,3 +423,158 @@ test('League client ranked: peak, last season and placements come through', () =
   assert.strictEqual(v.flex.tier, null);
   assert.strictEqual(v.flex.placementsLeft, 3);
 });
+
+/* ---------- v0.14: one marker per enemy champion ---------- */
+const { ChampionTracker } = require('../src/core/champtracker');
+const ROSTER = ['Sett', 'Lillia', 'Lux', 'Kalista', 'Blitzcrank'];
+const det = (x, y, best, sure) => {               // detection whose icon looks most like `best`
+  const costs = {}; for (const k of ROSTER) costs[k] = 0.8;
+  if (best) costs[best] = sure === false ? 0.74 : 0.25;
+  return { x, y, costs };
+};
+const newTracker = () => { const t = new ChampionTracker(); t.setRoster(ROSTER, 'CHAOS'); return t; };
+
+test('champ tracker: each enemy has exactly one, correctly named marker after going into fog', () => {
+  const t = newTracker();
+  t.update([det(0.2, 0.2, 'Lillia'), det(0.5, 0.5, 'Lux')], 0);
+  t.update([det(0.5, 0.5, 'Lux')], 2);                       // Lillia walks into fog
+  for (let s = 3; s <= 30; s++) t.update([det(0.5, 0.5, 'Lux')], s);
+  const g = t.ghosts(30, 45);
+  assert.strictEqual(g.length, 1);
+  assert.strictEqual(g[0].champ, 'Lillia');
+  assert.deepStrictEqual([g[0].x, g[0].y], [0.2, 0.2]);      // marker never moved
+  assert.strictEqual(g[0].age, 30);
+});
+
+test('champ tracker: two look-alike icons crossing keep their names (movement wins)', () => {
+  const t = newTracker();
+  t.update([det(0.30, 0.50, 'Lux'), det(0.70, 0.50, 'Lillia')], 0);
+  for (let s = 1; s <= 10; s++) {
+    const a = 0.30 + s * 0.02, b = 0.70 - s * 0.02;
+    t.update([det(a, 0.5, null), det(b, 0.5, null)], s * 0.2);   // icons ambiguous while crossing
+  }
+  const v = t.visible();
+  assert.strictEqual(v.find((x) => x.champ === 'Lux').x.toFixed(2), '0.50');
+  assert.strictEqual(v.find((x) => x.champ === 'Lillia').x.toFixed(2), '0.50');
+  t.update([det(0.52, 0.5, null), det(0.48, 0.5, null)], 2.2);
+  const v2 = t.visible();
+  assert.ok(v2.find((x) => x.champ === 'Lux').x > v2.find((x) => x.champ === 'Lillia').x);
+});
+
+test('champ tracker: a single misread icon does not teleport a marker', () => {
+  const t = newTracker();
+  t.update([det(0.1, 0.1, 'Sett'), det(0.9, 0.9, 'Kalista')], 0);
+  t.update([det(0.1, 0.1, 'Kalista', false), det(0.9, 0.9, 'Kalista')], 0.2);  // Sett's icon briefly looks a bit like Kalista
+  const v = t.visible();
+  assert.deepStrictEqual(v.find((x) => x.champ === 'Sett'), { champ: 'Sett', x: 0.1, y: 0.1, stacked: false });
+  assert.strictEqual(v.find((x) => x.champ === 'Kalista').x, 0.9);
+});
+
+test('champ tracker: reappearing far away after a while is picked up by the icon', () => {
+  const t = newTracker();
+  t.update([det(0.2, 0.2, 'Lillia')], 0);
+  t.update([], 1);
+  t.update([det(0.8, 0.8, 'Lillia')], 40);
+  assert.strictEqual(t.ghosts(40, 45).length, 0);
+  assert.strictEqual(t.visible()[0].champ, 'Lillia');
+});
+
+test('champ tracker: detector flicker does not flash a marker', () => {
+  const t = newTracker();
+  t.update([det(0.4, 0.4, 'Lux')], 0);
+  t.update([], 0.2);                                          // one missed frame
+  assert.strictEqual(t.ghosts(0.2, 45).length, 0);
+  t.update([det(0.41, 0.4, 'Lux')], 0.4);
+  assert.strictEqual(t.visible().length, 1);
+});
+
+test('champ tracker: hidden under an ally icon is not "missing"', () => {
+  const t = newTracker();
+  t.update([det(0.4, 0.4, 'Sett')], 0);
+  for (let s = 1; s <= 8; s++) t.update([], s, [{ x: 0.42, y: 0.41 }]);
+  assert.strictEqual(t.ghosts(8, 45).length, 0);
+  for (let s = 9; s <= 14; s++) t.update([], s, [{ x: 0.42, y: 0.41 }]);
+  assert.strictEqual(t.ghosts(14, 45).length, 1);             // after 12s we stop assuming
+});
+
+test('champ tracker: dead → no marker; respawn → marker at their fountain', () => {
+  const t = newTracker();
+  t.update([det(0.3, 0.3, 'Lux')], 0);
+  t.update([], 2);
+  t.setDead('Lux', true, 3);
+  assert.strictEqual(t.ghosts(4, 45).length, 0);
+  t.setDead('Lux', false, 30);
+  const g = t.ghosts(31, 45);
+  assert.deepStrictEqual([g[0].champ, g[0].x, g[0].y, g[0].age], ['Lux', 0.95, 0.05, 1]);
+});
+
+test('champ tracker: a junk detection cannot steal a champion', () => {
+  const t = newTracker();
+  t.update([det(0.2, 0.2, 'Lillia')], 0);
+  t.update([], 1.5);
+  t.update([det(0.9, 0.1, null)], 3);                         // unrecognisable blob far away
+  const g = t.ghosts(3, 45);
+  assert.strictEqual(g.length, 1);
+  assert.deepStrictEqual([g[0].x, g[0].y], [0.2, 0.2]);
+});
+
+test('loading screen is not read as a minimap (no bogus markers at game start)', () => {
+  const n = 320;
+  const loading = new Uint8Array(n * n * 4);
+  for (let i = 0; i < n * n; i++) { loading[i * 4] = 140; loading[i * 4 + 1] = 40; loading[i * 4 + 2] = 50; loading[i * 4 + 3] = 255; }  // red splash art
+  const r = D.detect(loading, { size: n });
+  assert.strictEqual(r.notMinimap, true);
+  assert.strictEqual(r.enemies.length, 0);
+  const real = png('minimap_kayle_1.png');
+  assert.ok(!D.detect(real.data, { size: real.width }).notMinimap);
+});
+
+test('engine ignores detections before 0:03 and on non-minimap frames', () => {
+  const e = new Engine({});
+  e.onLiveData(game({ time: 1 })); e.markLiveDataTime(100);
+  e.onDetections({ enemies: [{ x: 0.15, y: 0.05, costs: { Darius: 0.2 } }], allies: [], enemyMinions: [], allyMinions: [], camera: null }, 100);
+  assert.strictEqual(e.state(100.1).minimap, null);
+  e.onLiveData(game({ time: 60 })); e.markLiveDataTime(160);
+  e.onDetections({ notMinimap: true, enemies: [], allies: [], enemyMinions: [], allyMinions: [], camera: null }, 160);
+  assert.strictEqual(e.state(160.1).minimap, null);
+});
+
+test('coach: no jungler alert while grouped with your team in a fight', () => {
+  const st = stats.compute(game());
+  const mm = { me: { x: 0.5, y: 0.5 }, allies: [{ x: 0.52, y: 0.5 }, { x: 0.48, y: 0.52 }, { x: 0.5, y: 0.5 }], waves: {},
+    visibleEnemies: [{ x: 0.55, y: 0.5, champ: 'Khazix' }], ghosts: [] };
+  const c = new Coach().evaluate(st, mm, 100);
+  assert.ok(!c || c.kind !== 'jungler');
+  const alone = Object.assign({}, mm, { allies: [] });
+  assert.strictEqual(new Coach().evaluate(st, alone, 100).kind, 'jungler');
+});
+
+/* ---------- v0.14: appearance settings ---------- */
+const S = require('../src/core/style');
+test('appearance: every preset colour is invisible to the minimap reader, even faded over the map', () => {
+  for (const hex of S.SWATCHES) {
+    assert.strictEqual(S.readerSees(hex), null, hex);
+    const [r, g, b] = S.hexToRgb(hex);
+    const px = new Uint8Array(4 * 4 * 4 * 4);
+    let i = 0;
+    for (const a of [1, 0.75, 0.5, 0.3]) for (const bg of [[20, 24, 30], [120, 110, 70], [40, 90, 120], [150, 60, 60]]) {
+      px[i++] = Math.round(r * a + bg[0] * (1 - a)); px[i++] = Math.round(g * a + bg[1] * (1 - a)); px[i++] = Math.round(b * a + bg[2] * (1 - a)); px[i++] = 255;
+    }
+    const cls = D.classify(px, 4);
+    for (let k = 0; k < 16; k++) {
+      const bgIdx = k % 4;
+      if (bgIdx === 3) continue;   // blending over an actual red icon can stay red; that's the icon, not the marker
+      assert.ok(cls[k] !== D.RED && cls[k] !== D.BLUE, `${hex} blend #${k} read as ${cls[k]}`);
+    }
+  }
+});
+
+test('appearance: unsafe or out-of-range values are corrected', () => {
+  const s = S.sanitize({ markerColor: '#E84057', spotColor: '#4C8DFF', markerOpacity: 5, markerFade: 2, markerStyle: 'laser', panelScale: '1.2' });
+  assert.strictEqual(s.markerColor, S.DEFAULT_STYLE.markerColor);
+  assert.strictEqual(s.spotColor, S.DEFAULT_STYLE.spotColor);
+  assert.strictEqual(s.markerOpacity, 1);
+  assert.strictEqual(s.markerFade, 10);
+  assert.strictEqual(s.markerStyle, 'dashed');
+  assert.strictEqual(s.panelScale, 1.2);
+});

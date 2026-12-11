@@ -1,7 +1,7 @@
 /*
  * Per-game debug log: one folder per game under <userData>/logs with
  *  - state.jsonl: one line per second (stats, minimap read, waves, coach call)
- *  - minimap_<mm-ss>.jpg: what the minimap reader saw, every 5 seconds
+ *  - minimap_<mm-ss>.png: what the minimap reader saw, every 10 seconds (lossless)
  * Only the last 5 games are kept. Send a folder over for tuning.
  */
 const fs = require('fs');
@@ -45,9 +45,12 @@ class GameLog {
         me: mm.me ? Object.assign(pt(mm.me), { src: mm.me.src }) : null,
         waves: Object.fromEntries(Object.entries(mm.waves || {}).map(([k, w]) => [k, { s: w.state, raw: w.raw, a: w.allyCount, e: w.enemyCount, clash: r2(w.clash) }])),
         visible: mm.visibleEnemies.map((v) => Object.assign(pt(v), { champ: v.champ, stacked: v.stacked || undefined })),
+        allies: (mm.allies || []).map(pt),
         ghosts: mm.ghosts.map((g) => Object.assign(pt(g), { champ: g.champ, age: Math.round(g.age) })),
       } : null,
-      det: rawDet ? rawDet.enemies.map((e) => Object.assign(pt(e), { champ: e.champ, cost: e.matchCost, score: r2(e.score) })) : null,
+      notMinimap: rawDet && rawDet.notMinimap ? true : undefined,
+      det: rawDet ? rawDet.enemies.map((e) => Object.assign(pt(e), { champ: e.champ, cost: e.matchCost, score: r2(e.score),
+        costs: e.costs ? Object.fromEntries(Object.entries(e.costs).sort((a, b) => a[1] - b[1]).slice(0, 3)) : undefined })) : null,
       call: s.call ? { kind: s.call.kind, text: s.call.text } : null,
     };
     fs.appendFile(path.join(this.dir, 'state.jsonl'), JSON.stringify(line) + '\n', () => {});
@@ -56,7 +59,8 @@ class GameLog {
   frame(gameTime, dataUrl) {
     if (!this.dir || !dataUrl) return;
     const b64 = dataUrl.split(',')[1];
-    fs.writeFile(path.join(this.dir, `minimap_${stamp(gameTime)}.jpg`), Buffer.from(b64, 'base64'), () => {});
+    const ext = dataUrl.startsWith('data:image/png') ? 'png' : 'jpg';
+    fs.writeFile(path.join(this.dir, `minimap_${stamp(gameTime)}.${ext}`), Buffer.from(b64, 'base64'), () => {});
   }
 }
 
