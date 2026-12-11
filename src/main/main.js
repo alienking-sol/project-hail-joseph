@@ -11,6 +11,24 @@ const { shell } = require('electron');
 
 const now = () => Date.now() / 1000;
 const preload = path.join(__dirname, 'preload.js');
+const appIcon = path.join(__dirname, '..', 'renderer', 'icon.png');
+
+// The app used to be called "Project Hail Joseph". Carry its settings, API key,
+// linked account, match cache and logs over to the new Fogwatch folder once.
+function migrateOldData() {
+  const fs = require('fs');
+  const newDir = app.getPath('userData');
+  const oldDir = path.join(app.getPath('appData'), 'Project Hail Joseph');
+  try {
+    if (fs.existsSync(oldDir) && !fs.existsSync(path.join(newDir, 'settings.json'))) {
+      fs.mkdirSync(newDir, { recursive: true });
+      for (const name of ['settings.json', 'riot-cache', 'ddragon', 'logs', 'voice-cache']) {
+        const from = path.join(oldDir, name);
+        if (fs.existsSync(from)) fs.cpSync(from, path.join(newDir, name), { recursive: true });
+      }
+    }
+  } catch (e) { /* start fresh if the copy fails */ }
+}
 const page = (name) => path.join(__dirname, '..', 'renderer', name);
 
 let settings, engine, icons, live, display, voice, gamelog, profile;
@@ -43,12 +61,12 @@ function createWindows() {
   capture.loadFile(page('capture.html'));
 
   control = new BrowserWindow({
-    width: 1180, height: 800, minWidth: 940, minHeight: 640, title: 'Project Hail Joseph', autoHideMenuBar: true,
-    backgroundColor: '#0F1624', titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#0F1624', symbolColor: '#AEB9CC', height: 44 },
+    width: 1180, height: 800, minWidth: 940, minHeight: 640, title: 'Fogwatch', autoHideMenuBar: true,
+    backgroundColor: '#11161F', titleBarStyle: 'hidden', icon: appIcon,
+    titleBarOverlay: { color: '#11161F', symbolColor: '#AEB9CC', height: 44 },
     webPreferences: { preload },
   });
-  control.setTitle('Project Hail Joseph v' + app.getVersion());
+  control.setTitle('Fogwatch v' + app.getVersion());
   control.loadFile(page('control.html'));
   control.on('page-title-updated', (e) => e.preventDefault());
   control.on('closed', () => app.quit());
@@ -207,7 +225,9 @@ function wireShortcuts() {
   globalShortcut.register('CommandOrControl+Shift+H', () => { overlayHidden = !overlayHidden; setOverlayVisible(live.inGame || editMode); });
 }
 
+app.setAppUserModelId('com.foster.hailjoseph');
 app.whenReady().then(() => {
+  migrateOldData();
   display = screen.getPrimaryDisplay();
   settings = new Settings(app.getPath('userData'));
   const ps = physicalSize();

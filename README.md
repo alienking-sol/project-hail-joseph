@@ -1,4 +1,4 @@
-# Project Hail Joseph
+# Fogwatch
 
 A League of Legends live-coach overlay for Windows. It reads:
 
@@ -9,7 +9,7 @@ It combines both into short coaching calls (push, slow push, shove and reset, gr
 
 ## Using it
 
-1. Run `Project Hail Joseph.exe`. The control window opens; the overlay appears automatically when a game starts.
+1. Run `Fogwatch.exe`. The control window opens; the overlay appears automatically when a game starts.
 2. Play in **Borderless** window mode.
 3. First time: open **Preview my screen** during a game (or **Test on a recording…**) and check the preview shows only the minimap, edge to edge. Adjust X / Y / Size if not. Defaults are tuned for 2560x1440, HUD scale 17, minimap scale 207, minimap on the right.
 4. Hotkeys: `Ctrl+Shift+L` unlocks the overlay so you can drag panels; `Ctrl+Shift+H` hides or shows it.
