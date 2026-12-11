@@ -392,3 +392,22 @@ test('public edition switches off unapproved in-game calls', () => {
   assert.strictEqual(new Coach({}, features('public')).evaluate(st, mm, 100), null);
   assert.strictEqual(features('public').itemBuild, true);
 });
+
+/* ---------- v0.9: from Foster's first game log ---------- */
+test('lanes: corner minions count as top/bot, river glow does not', () => {
+  const { laneOf } = require('../src/core/mapgeo');
+  assert.strictEqual(laneOf({ x: 0.13, y: 0.17 }), 'TOP');     // red wave in the top corner (11:37 snapshot)
+  assert.strictEqual(laneOf({ x: 0.87, y: 0.86 }), 'BOT');
+  assert.strictEqual(laneOf({ x: 0.5, y: 0.5 }), 'MID');
+  assert.strictEqual(laneOf({ x: 0.30, y: 0.30 }), null);       // river
+  assert.strictEqual(laneOf({ x: 0.9, y: 0.1 }), null);         // inside a base
+});
+
+test('coach: enemy jungler hanging around → one alert, not one every few seconds', () => {
+  const coach = new Coach();
+  const st = stats.compute(game());
+  const near = { me: { x: 0.09, y: 0.4 }, waves: {}, visibleEnemies: [{ x: 0.12, y: 0.38, champ: 'Khazix' }], ghosts: [] };
+  const kinds = [];
+  for (let t = 100; t < 160; t++) { const c = coach.evaluate(st, near, t); if (c && c.at === t) kinds.push(c.kind); }
+  assert.strictEqual(kinds.filter((k) => k === 'jungler').length, 1);
+});

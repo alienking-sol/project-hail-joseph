@@ -2,12 +2,10 @@
  * Wave state per lane from minion dots on the minimap.
  * Progress is team-relative: 0 = my base, 1 = enemy base.
  */
-const { zoneOf, relProgress } = require('./mapgeo');
+const { laneOf, relProgress } = require('./mapgeo');
 
-function laneOfDot(p) {
-  const z = zoneOf(p);
-  return z === 'TOP' || z === 'MID' || z === 'BOT' ? z : null;
-}
+// Only dots sitting on a lane count as minions
+function laneOfDot(p) { return laneOf(p); }
 
 function waveStates(det, myTeam) {
   const out = {};

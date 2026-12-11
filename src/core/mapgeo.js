@@ -5,11 +5,37 @@
  */
 
 const LANES = {
-  // paths from blue base to red base
-  TOP: [[0.09, 0.80], [0.09, 0.09], [0.80, 0.09]],
+  // paths from blue base to red base; corners are rounded like the real lanes
+  // (traced from 1440p minimap snapshots)
+  TOP: [[0.08, 0.80], [0.08, 0.22], [0.13, 0.13], [0.22, 0.08], [0.80, 0.08]],
   MID: [[0.22, 0.78], [0.78, 0.22]],
-  BOT: [[0.20, 0.91], [0.91, 0.91], [0.91, 0.20]],
+  BOT: [[0.20, 0.92], [0.78, 0.92], [0.87, 0.87], [0.92, 0.78], [0.92, 0.20]],
 };
+const LANE_BAND = 0.065;   // how far from the lane path a minion can be
+
+// Distance from a point to a lane's path
+function laneDistance(lane, p) {
+  const path = LANES[lane];
+  let best = Infinity;
+  for (let i = 0; i < path.length - 1; i++) {
+    const [ax, ay] = path[i], [bx, by] = path[i + 1];
+    const dx = bx - ax, dy = by - ay;
+    const t = Math.max(0, Math.min(1, ((p.x - ax) * dx + (p.y - ay) * dy) / (dx * dx + dy * dy)));
+    best = Math.min(best, Math.hypot(p.x - (ax + t * dx), p.y - (ay + t * dy)));
+  }
+  return best;
+}
+
+// Which lane a minion dot is on, or null if it isn't on a lane (river glow, jungle icons, bases)
+function laneOf(p) {
+  if ((p.x < 0.2 && p.y > 0.8) || (p.x > 0.8 && p.y < 0.2)) return null;  // inside a base
+  let bestLane = null, bestD = LANE_BAND;
+  for (const lane of ['TOP', 'MID', 'BOT']) {
+    const d = laneDistance(lane, p);
+    if (d < bestD) { bestD = d; bestLane = lane; }
+  }
+  return bestLane;
+}
 
 // Where the outer/inner turrets roughly sit, as lane progress (0 blue base → 1 red base)
 const TURRETS = {
@@ -45,11 +71,10 @@ function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
 
 function zoneOf(p) {
   const { x, y } = p;
-  if (x < 0.25 && y > 0.75) return 'BLUE_BASE';
-  if (x > 0.75 && y < 0.25) return 'RED_BASE';
-  if ((x < 0.16 && y < 0.80) || (y < 0.16 && x < 0.80)) return 'TOP';
-  if ((y > 0.84 && x > 0.20) || (x > 0.84 && y > 0.20)) return 'BOT';
-  if (Math.abs(x + y - 1) < 0.10) return 'MID';
+  if (x < 0.2 && y > 0.8) return 'BLUE_BASE';
+  if (x > 0.8 && y < 0.2) return 'RED_BASE';
+  const lane = laneOf(p);
+  if (lane) return lane;
   if (Math.abs(x - y) < 0.07) return 'RIVER';
   return 'JUNGLE';
 }
@@ -95,4 +120,4 @@ function spotsFor(myTeam) {
   });
 }
 
-module.exports = { LANES, TURRETS, OBJECTIVES, WARD_SPOTS, zoneOf, laneProgress, relProgress, spotsFor, dist };
+module.exports = { laneOf, laneDistance, LANE_BAND, LANES, TURRETS, OBJECTIVES, WARD_SPOTS, zoneOf, laneProgress, relProgress, spotsFor, dist };

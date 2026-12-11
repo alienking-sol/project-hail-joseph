@@ -10,7 +10,7 @@ const CONFIG = {
   showSeconds: 6,
   minGap: 25,             // seconds between any two non-urgent calls
   cooldown: {             // seconds before the same kind of call can repeat
-    jungler: 20, spotted: 45, unseen: 75, push: 45, take: 45, group: 120,
+    jungler: 12, spotted: 45, unseen: 75, push: 45, take: 45, group: 120,
     back: 60, oppback: 90, cannon: 90, holdback: 90, spike: 20, level2: 9999, freeze: 150, behind: 180, slowpush: 120,
   },
   firstBackGold: 1100,     // first back: a real component, not a walk
@@ -34,6 +34,7 @@ class Coach {
     this.cfg = Object.assign({}, CONFIG, cfg || {});
     this.cfg.cooldown = Object.assign({}, CONFIG.cooldown, (cfg || {}).cooldown || {});
     this.last = {}; this.current = null; this.lastAny = -1e9; this.prevJgAge = null; this.spikes = new Set();
+    this.jgNearSince = null; this.jgAwaySince = -1e9;
   }
 
   // st: stats.compute() output; mm: { me:{x,y}|null, visibleEnemies:[{champ,x,y}], ghosts:[{champ,x,y,age}] }
@@ -56,8 +57,12 @@ class Coach {
     const justSpotted = jgAge === 0 && (this.prevJgAge == null || this.prevJgAge >= 10);
     this.prevJgAge = jg && !jg.isDead ? jgAge : null;
 
-    // 1. Enemy jungler near me (urgent)
-    if (jgTrack && myPos && jgAge <= c.junglerNearAge && dist(jgTrack, myPos) < c.junglerNearRadius) {
+    // 1. Enemy jungler near me (urgent) — once when she arrives, not on repeat while she stays
+    const jgNear = !!(jgTrack && myPos && jgAge <= c.junglerNearAge && dist(jgTrack, myPos) < c.junglerNearRadius);
+    const arrived = jgNear && this.jgNearSince == null && now - this.jgAwaySince >= 12;
+    if (jgNear) { if (this.jgNearSince == null) this.jgNearSince = now; }
+    else if (this.jgNearSince != null) { this.jgNearSince = null; this.jgAwaySince = now; }
+    if (arrived) {
       add('jungler', 100, `${jg.champ} near you${jgAge < 1 ? '' : ` (${Math.round(jgAge)}s ago)`}`, { level: 'danger', urgent: true });
     }
     // 2. Jungler just spotted far away → window to play

@@ -34,6 +34,10 @@ class GameLog {
     const st = s.stats, mm = s.minimap;
     const line = {
       t,
+      calls: s.callsOn !== false,
+      hideCap: s.hideCap,
+      team: st.myTeam,
+      phase: st.phase,
       me: { champ: st.me.champKey, role: st.me.role, lane: st.me.lane, laneLearned: !!st.me.laneLearned, lvl: st.me.level, hp: r2(st.me.hpPct), gold: Math.round(st.me.gold), cs: st.me.cs, dead: st.me.isDead },
       opp: st.opp ? { champ: st.opp.champKey, lvl: st.opp.level, cs: st.opp.cs, dead: st.opp.isDead } : null,
       jungler: st.enemyJungler ? st.enemyJungler.champKey : null,

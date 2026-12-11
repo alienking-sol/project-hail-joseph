@@ -84,21 +84,23 @@ function drawMinimap(s) {
   const m = s.minimap;
   // NOTE: no pure red/blue here — keeps our drawings from looking like champions to the detector
   if (layout.showGhosts) {
+    // Thin marker + small text, no filled box: keeps the real minimap readable
+    // (and readable to the minimap reader, in case the overlay ends up in the capture).
     for (const g of m.ghosts) {
-      const a = Math.max(0.3, 1 - g.age / 45);
+      const a = Math.max(0.35, 1 - g.age / 45);
       const x = g.x * W, y = g.y * W, r = W * 0.045;
       mctx.globalAlpha = a;
-      mctx.strokeStyle = '#f5c542'; mctx.lineWidth = Math.max(2, W / 160);
-      mctx.setLineDash([4, 3]);
+      mctx.strokeStyle = '#F2B65A'; mctx.lineWidth = Math.max(1.5, W / 220);
+      mctx.setLineDash([3, 3]);
       mctx.beginPath(); mctx.arc(x, y, r, 0, Math.PI * 2); mctx.stroke();
       mctx.setLineDash([]);
-      mctx.fillStyle = 'rgba(20,20,20,0.75)';
       const label = `${g.champ ? g.champ.slice(0, 6) + ' ' : ''}${Math.round(g.age)}s`;
-      mctx.font = `${Math.round(W / 22)}px Segoe UI`;
+      mctx.font = `600 ${Math.round(W / 26)}px Segoe UI`;
+      mctx.lineWidth = 3; mctx.strokeStyle = 'rgba(0,0,0,0.85)';
       const tw = mctx.measureText(label).width;
-      mctx.fillRect(x - tw / 2 - 3, y + r + 2, tw + 6, W / 18);
-      mctx.fillStyle = '#f5c542';
-      mctx.fillText(label, x - tw / 2, y + r + W / 22);
+      mctx.strokeText(label, x - tw / 2, y + r + W / 26);
+      mctx.fillStyle = '#F2B65A';
+      mctx.fillText(label, x - tw / 2, y + r + W / 26);
       mctx.globalAlpha = 1;
     }
   }

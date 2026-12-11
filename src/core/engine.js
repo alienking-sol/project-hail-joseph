@@ -132,7 +132,7 @@ class Engine {
     }
     if (st) st.phase = stats.phaseOf(st.gameTime, st.me.lane, st.towers || []);
     const call = this.settings.callsEnabled === false ? null : this.coach.evaluate(st || testStats(mm), mm, now);
-    return { now, stats: st, minimap: mm, call, build: this.feats.itemBuild ? this._build(st, wallNow) : null, features: this.feats };
+    return { now, callsOn: this.settings.callsEnabled !== false, stats: st, minimap: mm, call, build: this.feats.itemBuild ? this._build(st, wallNow) : null, features: this.feats };
   }
 }
 

@@ -1,7 +1,7 @@
 {
   "name": "project-hail-joseph",
   "productName": "Project Hail Joseph",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "League of Legends live coach overlay: stats, minimap reading, wave and macro calls.",
   "main": "src/main/main.js",
   "author": "Foster",

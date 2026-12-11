@@ -145,6 +145,7 @@ function setEdit(on) {
 function tick() {
   const st = engine.state(now());
   sendItemIcons(st.build);
+  st.hideCap = !!settings.data.hideFromCapture;
   gamelog.write(st, engine.det);
   if (overlay && overlay.isVisible()) overlay.webContents.send('state', st);
   if (control && !control.isDestroyed()) control.webContents.send('state', Object.assign({ inGame: live.inGame, testMode, captureRunning, history: callHistory, version: app.getVersion() }, st));
