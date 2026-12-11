@@ -195,6 +195,22 @@ const CHAMPS = {
   Yuumi: N('late'),
   Zilean: N('late'),
   Zyra: N('mid'),
+  // ---------- added after the Data Dragon check ----------
+  Akshan: N('mid'),
+  Ambessa: N('mid'),
+  Brand: N('mid', {}, { 6: 'Brand has ult — it bounces between grouped targets' }),
+  Heimerdinger: N('early'),
+  Ivern: N('mid'),
+  Lissandra: N('mid', {}, { 6: 'Lissandra has ult — it can stun one target' }),
+  Maokai: N('mid'),
+  Neeko: N('mid', {}, { 6: 'Neeko has ult — it stuns everyone around her' }),
+  Senna: N('late'),
+  Swain: N('mid'),
+  // newest champions: no notes yet, 'mid' keeps them out of early/late matchup calls
+  Locke: N('mid'),
+  Mel: N('mid'),
+  Yunara: N('mid'),
+  Zaahen: N('mid'),
 };
 
 function infoFor(key) { return CHAMPS[key] || null; }
