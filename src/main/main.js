@@ -41,7 +41,9 @@ function createWindows() {
     width: 1000, height: 840, title: 'Project Hail Joseph', autoHideMenuBar: true,
     webPreferences: { preload },
   });
+  control.setTitle('Project Hail Joseph v' + app.getVersion());
   control.loadFile(page('control.html'));
+  control.on('page-title-updated', (e) => e.preventDefault());
   control.on('closed', () => app.quit());
 }
 

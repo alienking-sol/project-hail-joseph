@@ -17,12 +17,22 @@ class Engine {
     this.lastGameTime = 0;
   }
 
-  reset() { this.tracker.reset(); this.coach = new Coach(this.settings.coach); this.st = null; this.det = null; }
+  reset() { this.tracker.reset(); this.coach = new Coach(this.settings.coach); this.st = null; this.det = null; this.goldHist = []; }
+
+  // Gold you're generating right now: change in (current gold + item value) over the last 60s
+  _gpm(st) {
+    const h = this.goldHist || (this.goldHist = []);
+    h.push({ t: st.gameTime, g: st.me.earned });
+    while (h.length > 2 && st.gameTime - h[1].t >= 60) h.shift();
+    const a = h[0], dt = st.gameTime - a.t;
+    st.me.gpmNow = dt >= 10 ? Math.max(0, (st.me.earned - a.g) / dt * 60) : st.me.gpm;
+  }
 
   onLiveData(data) {
     const st = stats.compute(data, this.settings);
     if (st && st.gameTime + 5 < this.lastGameTime) this.reset(); // new game
     this.st = st;
+    if (st) this._gpm(st);
     if (st) {
       this.lastGameTime = st.gameTime;
       for (const e of st.enemies) this.tracker.setDead(e.champKey, e.isDead);
@@ -33,7 +43,7 @@ class Engine {
   onDetections(det, wallNow) {
     this.det = det;
     this.detAt = wallNow;
-    this.tracker.update(det.enemies, this.clock(wallNow));
+    this.tracker.update(det.enemies, this.clock(wallNow), det.allies);
   }
 
   // game clock if we have it, else wall clock (test-video mode)
@@ -55,7 +65,7 @@ class Engine {
       mm = {
         me: meDet ? { x: meDet.x, y: meDet.y, src: 'icon' } : det.camera ? { x: det.camera.x, y: det.camera.y, src: 'camera' } : null,
         waves: waveStates(det, myTeam),
-        visibleEnemies: det.enemies,
+        visibleEnemies: this.tracker.visible(),
         ghosts: this.tracker.ghosts(now, this.settings.ghostMaxAge || 45),
         camera: det.camera,
       };

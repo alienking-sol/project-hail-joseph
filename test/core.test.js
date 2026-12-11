@@ -73,11 +73,31 @@ test('coach: lane opponent dead → push call', () => {
   assert.match(c.text, /Darius dead/);
 });
 
-test('coach: overextended with 3 missing → danger beats everything', () => {
-  const st = stats.compute(game({ opp: { isDead: true, respawn: 25 } }));
+test('coach: missing enemies alone does not trigger a call', () => {
+  const st = stats.compute(game());
   const mm = { me: { x: 0.25, y: 0.07 }, waves: {}, visibleEnemies: [{ x: 0.5, y: 0.5 }], ghosts: [] };
   const c = new Coach().evaluate(st, mm, 100);
-  assert.strictEqual(c.kind, 'danger');
+  assert.ok(!c || !/missing/.test(c.text));
+});
+
+test('coach: jungler spotted far away → push window, then quiet', () => {
+  const st = stats.compute(game());
+  const coach = new Coach();
+  const far = { me: { x: 0.09, y: 0.3 }, waves: {}, visibleEnemies: [{ x: 0.85, y: 0.7, champ: 'Khazix' }], ghosts: [] };
+  const c = coach.evaluate(st, far, 100);
+  assert.strictEqual(c.kind, 'spotted');
+  assert.match(c.text, /Kha'Zix spotted/);
+  assert.ok(!coach.evaluate(st, far, 110) || coach.evaluate(st, far, 110).kind === 'spotted'); // no new call within gap
+});
+
+test('coach: non-urgent calls are spaced by minGap', () => {
+  const coach = new Coach();
+  const st = stats.compute(game({ opp: { isDead: true, respawn: 25 } }));
+  const a = coach.evaluate(st, null, 0);
+  assert.strictEqual(a.kind, 'push');
+  const st2 = stats.compute(game({ time: 260 })); st2.me.lane = 'BOT'; st2.me.role = 'BOTTOM';
+  assert.strictEqual(coach.evaluate(st2, null, 10), null);   // dragon call held back
+  assert.strictEqual(coach.evaluate(st2, null, 26).kind, 'group');
 });
 
 test('coach: enemy jungler seen near me', () => {
@@ -87,7 +107,7 @@ test('coach: enemy jungler seen near me', () => {
   assert.strictEqual(c.kind, 'jungler');
 });
 
-test('coach: dragon soon → group / slow push', () => {
+test('coach: dragon soon → group', () => {
   const st = stats.compute(game({ time: 260 }));
   st.me.lane = 'BOT'; st.me.role = 'BOTTOM';
   const c = new Coach().evaluate(st, null, 0);
@@ -101,7 +121,7 @@ test('coach: calls respect cooldowns', () => {
   const a = coach.evaluate(st, null, 0);
   const b = coach.evaluate(st, null, 3);
   assert.strictEqual(a, b);                 // still showing
-  const c = coach.evaluate(st, null, 10);   // shown 7s, push on cooldown
+  const c = coach.evaluate(st, null, 10);   // shown 6s, push on cooldown
   assert.ok(!c || c.kind !== 'push');
 });
 
@@ -115,6 +135,23 @@ test('tracker keeps last-seen ghosts', () => {
   assert.strictEqual(g[0].age, 10);
   t.setDead('Khazix', true);
   assert.strictEqual(t.ghosts(20, 45).length, 0);
+});
+
+test('tracker: icons stacked in a fight are not marked missing', () => {
+  const t = new EnemyTracker();
+  t.update([{ x: 0.5, y: 0.5 }, { x: 0.53, y: 0.52 }], 0, []);
+  t.update([{ x: 0.51, y: 0.5 }], 1, [{ x: 0.52, y: 0.51 }]);     // one enemy hidden under icons
+  assert.strictEqual(t.visible().length, 2);
+  assert.strictEqual(t.ghosts(1, 45).length, 0);
+  t.update([], 2, []);                                              // whole fight goes into fog
+  assert.strictEqual(t.ghosts(2, 45).length, 2);
+});
+
+test('tracker: stacking times out', () => {
+  const t = new EnemyTracker();
+  t.update([{ x: 0.5, y: 0.5 }, { x: 0.53, y: 0.52 }], 0, []);
+  for (let s = 1; s <= 14; s++) t.update([{ x: 0.51, y: 0.5 }], s, []);
+  assert.strictEqual(t.ghosts(14, 45).length, 1);
 });
 
 test('engine end-to-end with real minimap + fake live data', () => {

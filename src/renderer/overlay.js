@@ -34,35 +34,13 @@ function render(s) {
   const st = s.stats;
   if (st) {
     const me = st.me;
-    $('s-time').textContent = fmt(st.gameTime);
-    $('s-champ').textContent = `${me.champ} · ${me.role || '?'}`;
-    $('s-cs').textContent = me.cs;
-    $('s-csm').textContent = me.csPerMin.toFixed(1) + '/m';
-    const csDiff = me.cs - me.csTargetNow;
-    $('s-cst').innerHTML = me.role === 'UTILITY' ? '' : `<span class="${csDiff >= 0 ? 'good' : 'bad'}">${signed(csDiff)} vs ${me.csTarget}/m</span>`;
-    $('s-gold').textContent = me.gold;
-    $('s-gpm').textContent = Math.round(me.gpm) + '/m';
+    const csm = $('s-csm');
+    csm.textContent = me.csPerMin.toFixed(1);
+    csm.className = 'value' + (me.role === 'UTILITY' ? '' : me.csPerMin >= me.csTarget ? ' good' : me.csPerMin < me.csTarget - 1.5 ? ' bad' : '');
+    $('s-cs').textContent = `${me.cs} CS`;
+    $('s-gpm').textContent = Math.round(me.gpmNow != null ? me.gpmNow : me.gpm);
     $('s-kda').textContent = `${me.kills}/${me.deaths}/${me.assists}`;
     $('s-kp').textContent = `KP ${Math.round(me.kp * 100)}%`;
-    $('s-vis').textContent = Math.round(me.vision);
-    $('s-cw').textContent = me.hasControlWard ? 'control ward ✓' : 'no control ward';
-    if (st.opp) {
-      const o = st.opp;
-      const cd = me.cs - o.cs, ld = me.level - o.level, gd = me.itemGold - o.itemGold;
-      $('s-opp').innerHTML = `${o.champ}: <span class="${cd >= 0 ? 'good' : 'bad'}">${signed(cd)} CS</span> · <span class="${ld >= 0 ? 'good' : 'bad'}">${signed(ld)} lvl</span> · <span class="${gd >= 0 ? 'good' : 'bad'}">${signed(k(gd))}g</span>${o.isDead ? ` · <span class="good">dead ${Math.round(o.respawn)}s</span>` : ''}`;
-    } else $('s-opp').textContent = '–';
-    const tg = st.teamGoldDiff;
-    $('s-team').innerHTML = `<span class="${tg >= 0 ? 'good' : 'bad'}">${signed(k(tg))} item gold</span> · ${st.enemiesDead}↓ them / ${st.alliesDead}↓ us`;
-    const m = s.minimap;
-    if (m) {
-      const vis = m.visibleEnemies.length, alive = 5 - st.enemiesDead;
-      $('s-map').innerHTML = `${vis}/${alive} enemies visible${alive - vis >= 3 ? ' <span class="bad">· ' + (alive - vis) + ' missing</span>' : ''}`;
-    } else $('s-map').textContent = 'minimap not read';
-    const names = { dragon: 'Drake', grubs: 'Grubs', herald: 'Herald', baron: 'Baron' };
-    $('s-obj').innerHTML = Object.entries(st.objectives || {})
-      .filter(([, o]) => o)
-      .map(([key, o]) => `<span class="${o.alive ? 'up' : o.in <= 60 ? 'soon' : ''}">${names[key]} ${o.alive ? 'UP' : fmt(o.in)}</span>`)
-      .join('');
   }
 
   const callEl = $('call');
@@ -84,7 +62,7 @@ function drawMinimap(s) {
   // NOTE: no pure red/blue here — keeps our drawings from looking like champions to the detector
   if (layout.showGhosts) {
     for (const g of m.ghosts) {
-      const a = Math.max(0.25, 1 - g.age / 45);
+      const a = Math.max(0.3, 1 - g.age / 45);
       const x = g.x * W, y = g.y * W, r = W * 0.045;
       mctx.globalAlpha = a;
       mctx.strokeStyle = '#f5c542'; mctx.lineWidth = Math.max(2, W / 160);

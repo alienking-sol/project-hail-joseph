@@ -1,30 +1,36 @@
 /*
  * Live coach: combines Live Client stats + minimap state into short calls.
- * Pure rules for v1 — every threshold lives in CONFIG so it can be tuned.
+ * Kept deliberately quiet: the main job is tracking the enemy jungler.
+ * Every threshold lives in CONFIG so it can be tuned.
  */
 const { zoneOf, relProgress, spotsFor, dist, OBJECTIVES } = require('./mapgeo');
 
 const CONFIG = {
-  showSeconds: 7,
-  cooldown: {            // seconds before the same kind of call can repeat
-    danger: 12, jungler: 15, lowhp: 25, push: 30, group: 30, take: 25,
-    slowpush: 45, reset: 45, hold: 40, ward: 60, cs: 120,
+  showSeconds: 6,
+  minGap: 25,             // seconds between any two non-urgent calls
+  cooldown: {             // seconds before the same kind of call can repeat
+    jungler: 20, spotted: 45, unseen: 75, push: 45, take: 45, group: 120,
   },
-  lowHpPct: 0.3,
-  resetGold: 1300,
-  wardIfJunglerUnseen: 30,
-  dangerMissing: 3,
   junglerNearRadius: 0.22,
-  junglerNearAge: 8,
+  junglerNearAge: 4,
+  spottedFarDist: 0.45,
+  unseenAge: 40,
 };
 
 const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const LANE_NAME = { TOP: 'top', MID: 'mid', BOT: 'bot' };
+const ZONE_NAME = { TOP: 'top', MID: 'mid', BOT: 'bot', RIVER: 'in river', JUNGLE: 'in jungle', BLUE_BASE: 'in base', RED_BASE: 'in base' };
+
+function sideOf(p) { return p.x + p.y < 1 ? 'top side' : 'bot side'; }
 
 class Coach {
-  constructor(cfg) { this.cfg = Object.assign({}, CONFIG, cfg || {}); this.last = {}; this.current = null; }
+  constructor(cfg) {
+    this.cfg = Object.assign({}, CONFIG, cfg || {});
+    this.cfg.cooldown = Object.assign({}, CONFIG.cooldown, (cfg || {}).cooldown || {});
+    this.last = {}; this.current = null; this.lastAny = -1e9; this.prevJgAge = null;
+  }
 
-  // st: stats.compute() output; mm: { me:{x,y}|null, waves, visibleEnemies:[{champ,x,y}], ghosts:[{champ,x,y,age}] }
+  // st: stats.compute() output; mm: { me:{x,y}|null, visibleEnemies:[{champ,x,y}], ghosts:[{champ,x,y,age}] }
   evaluate(st, mm, now) {
     if (!st) return null;
     const c = this.cfg;
@@ -35,35 +41,31 @@ class Coach {
 
     const myPos = mm && mm.me;
     const zone = myPos ? zoneOf(myPos) : null;
-    const lane = zone && ['TOP', 'MID', 'BOT'].includes(zone) ? zone : me.lane;
+    const lane = zone && LANE_NAME[zone] ? zone : me.lane;
     const prog = myPos && lane ? relProgress(lane, myPos, st.myTeam) : null;
-    const wave = mm && mm.waves && lane ? mm.waves[lane] : null;
-    const enemiesAlive = 5 - st.enemiesDead;
-    const visible = mm ? mm.visibleEnemies.length : 0;
-    const missing = mm ? Math.max(0, enemiesAlive - visible) : 0;
     const jg = st.enemyJungler;
-    const jgTrack = jg && mm ? findTrack(mm, jg.champKey) : null;
-    const jgAge = jgTrack ? jgTrack.age : null;           // 0 if visible
-    const ln = LANE_NAME[lane] || 'your lane';
+    const jgTrack = jg && !jg.isDead && mm ? findTrack(mm, jg.champKey) : null;
+    const jgAge = jgTrack ? jgTrack.age : null;           // 0 = visible now
+    const justSpotted = jgAge === 0 && (this.prevJgAge == null || this.prevJgAge >= 10);
+    this.prevJgAge = jg && !jg.isDead ? jgAge : null;
 
-    // 1. Danger: overextended with many enemies missing
-    if (mm && prog != null && prog > 0.55 && ['TOP', 'BOT'].includes(lane) && missing >= c.dangerMissing) {
-      add('danger', 100, `Back off — ${missing} enemies missing`, { level: 'danger' });
+    // 1. Enemy jungler near me (urgent)
+    if (jgTrack && myPos && jgAge <= c.junglerNearAge && dist(jgTrack, myPos) < c.junglerNearRadius) {
+      add('jungler', 100, `${jg.champ} near you${jgAge < 1 ? '' : ` (${Math.round(jgAge)}s ago)`}`, { level: 'danger', urgent: true });
     }
-    // 2. Enemy jungler seen near me
-    if (jg && !jg.isDead && jgTrack && myPos && jgAge <= c.junglerNearAge && dist(jgTrack, myPos) < c.junglerNearRadius) {
-      add('jungler', 95, `${jg.champ} near you (${jgAge < 1 ? 'now' : Math.round(jgAge) + 's ago'})`, { level: 'danger' });
+    // 2. Jungler just spotted far away → window to play
+    if (justSpotted && myPos && dist(jgTrack, myPos) > c.spottedFarDist) {
+      const where = ZONE_NAME[zoneOf(jgTrack)] || sideOf(jgTrack);
+      add('spotted', 70, `${jg.champ} spotted ${where === 'in jungle' ? sideOf(jgTrack) : where} — safe to push ${LANE_NAME[lane] || 'your lane'}`, { level: 'go' });
     }
-    // 3. Low HP
-    if (me.hpPct < c.lowHpPct) {
-      const shove = wave && (wave.state === 'pushing' || wave.state === 'even');
-      add('lowhp', 90, shove ? 'Low HP — shove the wave, then back' : 'Low HP — back now', { level: 'warn' });
+    // 3. Jungler unseen a long time while I'm pushed up
+    if (jg && !jg.isDead && (jgAge == null ? st.gameTime > 210 : jgAge >= c.unseenAge) && prog != null && prog > 0.6) {
+      const spot = pickWard(st.myTeam, lane, prog);
+      add('unseen', 60, `${jg.champ} unseen${jgAge == null ? '' : ` ${Math.round(jgAge)}s`} — play safe${spot ? `, ward ${spot.name}` : ''}`, { level: 'warn', spot });
     }
     // 4. Lane opponent dead → push
-    if (st.opp && st.opp.isDead && st.opp.respawn >= 10 && lane) {
-      add('push', 80, `Push ${ln} — ${st.opp.champ} dead (${Math.round(st.opp.respawn)}s). Hit the tower`, { level: 'go' });
-    } else if (st.enemiesDead >= 2 && lane && st.alliesDead <= st.enemiesDead - 2) {
-      add('push', 70, `${st.enemiesDead} enemies dead — push ${ln} and take plates`, { level: 'go' });
+    if (st.opp && st.opp.isDead && st.opp.respawn >= 12 && lane) {
+      add('push', 80, `${st.opp.champ} dead (${Math.round(st.opp.respawn)}s) — push and hit the tower`, { level: 'go' });
     }
     // 5. Objectives
     const obj = st.objectives || {};
@@ -73,41 +75,23 @@ class Coach {
       const name = OBJECTIVES[key].name;
       const near = !lane || OBJECTIVES[key].lanes.includes(lane) || me.role === 'JUNGLE' || me.role === 'UTILITY';
       if (o.alive && st.enemiesDead >= 2 && st.enemiesDead > st.alliesDead) {
-        add('take', 85, `Take ${name} now — ${st.enemiesDead} enemies dead`, { level: 'go', spot: OBJECTIVES[key] });
-      } else if (!o.alive && o.in <= 60 && near) {
-        add('group', 75, `Group for ${name} — spawns in ${fmt(o.in)}`, { level: 'info', spot: OBJECTIVES[key] });
-      } else if (!o.alive && o.in > 60 && o.in <= 120 && near && wave && wave.state !== 'crashed-on-us') {
-        add('slowpush', 60, `Slow push ${ln} — ${name} in ${fmt(o.in)}`, { level: 'info' });
+        add('take', 85, `Take ${name} — ${st.enemiesDead} enemies dead`, { level: 'go', spot: OBJECTIVES[key] });
+      } else if (!o.alive && o.in <= 45 && o.in > 5 && near) {
+        add('group', 65, `${name} in ${fmt(o.in)} — get there`, { level: 'info', spot: OBJECTIVES[key] });
       }
     }
-    // 6. Reset with gold
-    if (me.gold >= c.resetGold && wave && ['pushing', 'even', 'crashing'].includes(wave.state)) {
-      add('reset', 55, wave.state === 'crashing' ? `Wave crashing — back now (${me.gold}g)` : `Shove into tower, then back (${me.gold}g)`, { level: 'info' });
-    }
-    // 7. Wave coming to me
-    if (wave && (wave.state === 'pushed' || wave.state === 'crashed-on-us') && (jgAge == null || jgAge > 15)) {
-      add('hold', 40, `Wave pushing to you — farm under tower, don't step up`, { level: 'info' });
-    }
-    // 8. Ward
-    if (lane && (jgAge == null || jgAge >= c.wardIfJunglerUnseen) && prog != null && prog > 0.4) {
-      const spot = pickWard(st.myTeam, lane, prog);
-      if (spot) add('ward', 35, `Ward ${spot.name}${jg ? ` — ${jg.champ} unseen ${jgAge == null ? '' : Math.round(jgAge) + 's'}` : ''}`, { level: 'info', spot });
-    }
-    // 9. CS
-    if (st.gameTime > 300 && me.role !== 'UTILITY' && me.csPerMin < me.csTarget - 1) {
-      add('cs', 20, `CS ${me.cs} vs ${me.csTargetNow} target — focus last hits`, { level: 'info' });
-    }
 
-    // choose
+    // keep the current call on screen; only an urgent call can interrupt it
     if (this.current && now - this.current.at < c.showSeconds) {
-      const better = cands.find((x) => x.priority >= 90 && x.priority > this.current.priority && this._ready(x, now));
-      if (!better) return this.current;
+      const urgent = cands.find((x) => x.urgent && x.kind !== this.current.kind && this._ready(x, now));
+      if (!urgent) return this.current;
     }
     cands.sort((a, b) => b.priority - a.priority);
-    const pick = cands.find((x) => this._ready(x, now));
+    const pick = cands.find((x) => this._ready(x, now) && (x.urgent || now - this.lastAny >= c.minGap));
     if (!pick) { this.current = null; return null; }
     pick.at = now;
     this.last[pick.kind] = now;
+    if (!pick.urgent) this.lastAny = now;
     this.current = pick;
     return pick;
   }
@@ -126,8 +110,8 @@ function findTrack(mm, champKey) {
 }
 
 function pickWard(myTeam, lane, prog) {
+  if (!lane) return null;
   const spots = spotsFor(myTeam).filter((s) => s.lanes.includes(lane));
-  // pushed up → ward deeper (river/their side); otherwise river/own side
   const prefer = prog > 0.6 ? ['theirs', 'river'] : ['river', 'mine'];
   for (const p of prefer) {
     const s = spots.find((x) => x.own === p);
