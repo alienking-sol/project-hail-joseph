@@ -173,7 +173,7 @@ class Engine {
     this.coach.cfg.budget = sty.callBudget;
     this.coach.kinds = { jungle: sty.kJungle, laning: sty.kLaning, objectives: sty.kObjectives, fights: sty.kFights };
     const call = this.settings.callsEnabled === false ? null : this.coach.evaluate(st || testStats(mm), mm, now);
-    return { now, callsOn: this.settings.callsEnabled !== false, stats: st, minimap: mm, call, build: this.feats.itemBuild ? this._build(st, wallNow) : null, features: this.feats };
+    return { now, callsOn: this.settings.callsEnabled !== false, stats: st, minimap: mm, call, coachDebug: this.coach.debug || [], build: this.feats.itemBuild ? this._build(st, wallNow) : null, features: this.feats };
   }
 }
 

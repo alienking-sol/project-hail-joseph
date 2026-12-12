@@ -21,6 +21,10 @@ hj.on('capture:stop', stop);
 hj.on('capture:preview', (v) => { previewOn = v; });
 hj.on('capture:icons', (ic) => { selfIcon = newSelf(); buildTemplates(ic).then((t) => { templates = t; }); });
 hj.on('capture:self', (v) => { selfIcon.alive = !!(v && v.alive); });
+// a snapshot of the minimap is saved whenever the coach makes a call, so each call can be checked
+let snapTag = null;
+hj.on('capture:snap', (tag) => { snapTag = String(tag || 'snap').replace(/[^a-z0-9-]/gi, ''); });
+const perf = { frames: [] };
 
 function stop() {
   clearTimeout(timer); timer = null;
@@ -57,6 +61,7 @@ function loop() {
 
 function step() {
   if (!video.videoWidth || video.paused && cfg.mode === 'video' && video.ended) return;
+  const frameStart = performance.now();
   const r = minimapRect();
   fctx.drawImage(video, r.x, r.y, r.s, r.s, 0, 0, N, N);
   const img = fctx.getImageData(0, 0, N, N);
@@ -69,11 +74,18 @@ function step() {
     identify(det.allies, templates.allies);
     learnSelf(det);
   }
+  // reader health for the game log: frames per second, time per frame, own-icon learning
+  const tNow = performance.now();
+  perf.frames.push(tNow); while (perf.frames.length && tNow - perf.frames[0] > 5000) perf.frames.shift();
+  det.perf = { fps: Math.round((perf.frames.length / 5) * 10) / 10, ms: Math.round(tNow - frameStart) };
+  det.selfIcon = selfIcon.groups.filter((g) => g.n >= 2).map((g) => g.n);
+  det.exactIcons = templates ? templates.enemies.filter((t) => t.exact).length + templates.allies.filter((t) => t.exact).length : 0;
   hj.send('detections', det);
-  if (cfg.mode === 'screen' && performance.now() - lastLogFrame > 10000) {
+  if (cfg.mode === 'screen' && (performance.now() - lastLogFrame > 10000 || snapTag)) {
     // lossless: JPEG washes out the thin champion rings, which made snapshots useless for checking the reader
     lastLogFrame = performance.now();
-    hj.send('logframe', frame.toDataURL('image/png'));
+    hj.send('logframe', { img: frame.toDataURL('image/png'), tag: snapTag });
+    snapTag = null;
   }
   if (previewOn && performance.now() - lastPreview > 400) {
     lastPreview = performance.now();
@@ -91,7 +103,7 @@ async function buildTemplates(ic) {
   const make = async (list) => {
     const out = [];
     for (const it of list || []) {
-      const variants = [];
+      const variants = [], srcs = [];
       // the exact in-game minimap icons for this player's skin (and form changes) — best match
       for (const u of it.circles || []) {
         try {
@@ -100,7 +112,7 @@ async function buildTemplates(ic) {
             const w = img.width * frac, o = (img.width - w) / 2;
             ictx.clearRect(0, 0, ICON, ICON);
             ictx.drawImage(img, o, o, w, w, 0, 0, ICON, ICON);
-            variants.push(ictx.getImageData(0, 0, ICON, ICON).data.slice());
+            variants.push(ictx.getImageData(0, 0, ICON, ICON).data.slice()); srcs.push('skin');
           }
         } catch (e) { /* skip this file */ }
       }
@@ -112,11 +124,11 @@ async function buildTemplates(ic) {
             const w = img.width * frac, o = (img.width - w) / 2;
             ictx.clearRect(0, 0, ICON, ICON);
             ictx.drawImage(img, o, o, w, w, 0, 0, ICON, ICON);
-            variants.push(ictx.getImageData(0, 0, ICON, ICON).data.slice());
+            variants.push(ictx.getImageData(0, 0, ICON, ICON).data.slice()); srcs.push('portrait');
           }
         } catch (e) { /* skip */ }
       }
-      if (variants.length) out.push({ key: it.key, variants, exact: (it.circles || []).length > 0 });
+      if (variants.length) out.push({ key: it.key, variants, srcs, exact: (it.circles || []).length > 0 });
     }
     return out;
   };
@@ -167,7 +179,9 @@ function learnSelf(det) {
   }
   const learned = L.groups.filter((x) => x.n >= 4).sort((p, q) => q.n - p.n).slice(0, 3).map((x) => x.avg);
   mine.base = mine.base || mine.variants;
+  mine.baseSrcs = mine.baseSrcs || mine.srcs || [];
   mine.variants = mine.base.concat(learned);
+  mine.srcs = mine.baseSrcs.concat(learned.map(() => 'learned'));
 }
 
 const MASK = (() => {
@@ -208,8 +222,10 @@ function identify(dets, temps) {
   if (!dets.length || !temps.length) return;
   const table = dets.map((d) => {
     const px = iconAt(d);
-    return temps.map((t) => Math.min(...t.variants.map((v) => cost(px, v))));
+    return temps.map((t) => { let best = Infinity, bi = 0; t.variants.forEach((v, k) => { const c = cost(px, v); if (c < best) { best = c; bi = k; } }); return best; });
   });
+  // which kind of picture each detection's best match was (skin icon, portrait, learned) — for the game log
+  const srcOf = (i, j) => { const t = temps[j]; const px = iconAt(dets[i]); let best = Infinity, bi = 0; t.variants.forEach((v, k) => { const c = cost(px, v); if (c < best) { best = c; bi = k; } }); return (t.srcs || [])[bi] || '?'; };
   // full appearance table: the tracker weighs it against movement to keep identities stable
   dets.forEach((d, i) => { d.costs = {}; temps.forEach((t, j) => { d.costs[t.key] = Math.round(table[i][j] * 1000) / 1000; }); });
   const pairs = [];
@@ -225,6 +241,7 @@ function identify(dets, temps) {
     if (!p.ok) { usedD.add(p.i); continue; }        // ambiguous → leave unnamed this frame
     dets[p.i].champ = temps[p.j].key;
     dets[p.i].matchCost = Math.round(p.c * 100) / 100;
+    dets[p.i].matchSrc = srcOf(p.i, p.j);
     usedD.add(p.i); usedT.add(p.j);
   }
 }

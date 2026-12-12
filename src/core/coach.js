@@ -71,6 +71,7 @@ class Coach {
     const cands = [];
     const add = (kind, priority, text, extra) => cands.push(Object.assign({ kind, priority, text }, extra || {}));
     const me = st.me;
+    this.debug = [];
     if (me.isDead) { this.current = null; return null; }
 
     const myPos = mm && mm.me;
@@ -320,12 +321,19 @@ class Coach {
       ['jungler', 'spotted', 'unseen', 'firstclear', 'missing', 'gank', 'scuttle'].includes(x.kind) ? F.junglerTracking
         : ['take', 'objective', 'event', 'jgobj', 'fight', 'lostfight', 'carrydead'].includes(x.kind) ? F.objectiveCalls
           : F.laningCalls);
-    for (let i = cands.length - 1; i >= 0; i--) if (!allowed(cands[i]) || (fighting && cands[i].priority < c.fightMinPriority && !cands[i].urgent)) cands.splice(i, 1);
+    // debug record for the game log: every candidate this tick and why it was or wasn't said
+    const dbg = [];
+    for (let i = cands.length - 1; i >= 0; i--) {
+      const x = cands[i];
+      const why = !allowed(x) ? 'off' : (fighting && x.priority < c.fightMinPriority && !x.urgent) ? 'fighting' : null;
+      if (why) { dbg.push(`${x.kind}:${x.priority}:${why}`); cands.splice(i, 1); }
+    }
+    this.debug = dbg;
 
     // keep the current call on screen; only an urgent call can interrupt it
     if (this.current && now - this.current.at < c.showSeconds) {
       const urgent = cands.find((x) => x.urgent && x.kind !== this.current.kind && this._ready(x, now));
-      if (!urgent) return this.current;
+      if (!urgent) { for (const x of cands) if (x.kind !== this.current.kind) dbg.push(`${x.kind}:${x.priority}:showing`); return this.current; }
     }
     while (this.history.length && now - this.history[0] >= c.budgetWindow) this.history.shift();
     // tiered budget: low-value calls can't use up the slots the important ones need
@@ -333,6 +341,10 @@ class Coach {
     const underBudget = (x) => used < (x.priority >= 85 ? c.budget + 1 : x.priority >= 60 ? c.budget : c.budget - 2);
     cands.sort((a, b) => b.priority - a.priority);
     const pick = cands.find((x) => this._ready(x, now) && (x.urgent || (underBudget(x) && now - this.lastAny >= c.minGap)));
+    for (const x of cands) {
+      if (x === pick) { dbg.push(`${x.kind}:${x.priority}:said`); continue; }
+      dbg.push(`${x.kind}:${x.priority}:${!this._ready(x, now) ? 'cooldown' : x.urgent ? 'lower' : !underBudget(x) ? 'budget' : now - this.lastAny < c.minGap ? 'gap' : 'lower'}`);
+    }
     if (!pick) { this.current = null; return null; }
     pick.at = now;
     this.last[pick.kind] = now;

@@ -565,6 +565,28 @@ test('icons: each player gets their skin\'s exact minimap icons (chromas use the
   assert.deepStrictEqual((await ic.circleIcons('Kayle', 7)).map(dec), ['kayle_circle_0.png', 'kayle_circle_0_lvl11.png']);      // no own icon → base
 });
 
+test('game log: README, meta, enemies, coach reasons, events and snapshots are recorded', async () => {
+  const os = require('os'), fs = require('fs'), path = require('path');
+  const { GameLog } = require('../src/main/gamelog');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-log-'));
+  const g = new GameLog(root); g.start(); g.meta({ app: 'x', team: 'ORDER' });
+  const st = stats.compute(game({ time: 600, e4: { isDead: true, respawn: 30 }, events: [{ EventID: 9, EventName: 'BaronKill', EventTime: 590, KillerName: 'E2' }] }));
+  const s = { stats: st, minimap: null, call: { kind: 'event', text: 'Enemy Baron' }, coachDebug: ['event:88:said', 'back:79:showing'],
+    build: { items: [{ name: 'A', reason: 'core' }], comp: { adPct: 50, cc: 1, healers: 0, tanks: 1, fed: null } } };
+  g.write(s, { enemies: [{ x: 0.5, y: 0.5, champ: 'Fizz', matchCost: 0.3, matchSrc: 'skin', score: 0.8 }], perf: { fps: 5, ms: 12 }, selfIcon: [6], exactIcons: 10 });
+  g.frame(600, 'data:image/png;base64,AAAA', 'call-event');
+  await new Promise((r) => setTimeout(r, 150));     // writes are asynchronous
+  const line = JSON.parse(fs.readFileSync(path.join(g.dir, 'state.jsonl'), 'utf8').trim());
+  assert.ok(fs.existsSync(path.join(g.dir, 'README.txt')));
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(g.dir, 'meta.json'))).team, 'ORDER');
+  assert.ok(line.en.some((e) => e[1] === 1 && e[2] === 30));
+  assert.deepStrictEqual(line.why, ['event:88:said', 'back:79:showing']);
+  assert.strictEqual(line.ev[0].kind, 'baron');
+  assert.strictEqual(line.det[0].src, 'skin');
+  assert.strictEqual(line.reader.exactIcons, 10);
+  assert.ok(fs.existsSync(path.join(g.dir, 'minimap_10-00_call-event.png')));
+});
+
 /* ---------- v0.4: Piper voice ---------- */
 const os = require('os');
 const { PiperVoice, speakable } = require('../src/main/voice');

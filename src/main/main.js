@@ -119,6 +119,17 @@ function wireLiveClient() {
     if (engine.st) {
       const ic = await icons.forTeams(engine.st).catch(() => null);
       if (ic) { capture.webContents.send('capture:icons', ic); gamelog.saveIcons(ic); }
+      // what this game was played with, so a log can be read without guessing the setup
+      const d = settings.data;
+      gamelog.meta({
+        app: app.getVersion(), patch: icons.version, screen: display ? { w: display.size.width, h: display.size.height, scale: display.scaleFactor } : null,
+        minimap: d.minimap, captureFps: d.captureFps, hideFromCapture: !!d.hideFromCapture, callsEnabled: d.callsEnabled !== false, voice: !!d.voice,
+        visible: d.visible, style: d.style, edition: engine.feats && engine.feats.edition,
+        team: engine.st.myTeam, me: { champ: engine.st.me.champKey, skin: engine.st.me.skinID, role: engine.st.me.role },
+        allies: engine.st.allies.map((p) => ({ champ: p.champKey, skin: p.skinID, role: p.role })),
+        enemies: engine.st.enemies.map((p) => ({ champ: p.champKey, skin: p.skinID, role: p.role })),
+        exactSkinIcons: ic ? Object.fromEntries([...ic.allies, ...ic.enemies].map((p) => [p.key, (p.circles || []).length])) : null,
+      });
     }
     const [champData, itemJson] = await Promise.all([icons.champData().catch(() => ({})), icons.itemData().catch(() => null)]);
     if (itemJson) engine.setGameData({ champData, itemJson });
@@ -184,12 +195,13 @@ function tick() {
     callHistory.unshift({ t: st.stats ? st.stats.gameTime : null, text: st.call.text, level: st.call.level, kind: st.call.kind });
     callHistory.length = Math.min(callHistory.length, 30);
     if (settings.data.voice) speak(st.call.text, st.call.kind);
+    if (capture && !capture.isDestroyed()) capture.webContents.send('capture:snap', 'call-' + st.call.kind);
   }
 }
 
 function wireIpc() {
   ipcMain.on('detections', (_e, det) => engine.onDetections(det, now()));
-  ipcMain.on('logframe', (_e, dataUrl) => { if (engine.st) gamelog.frame(engine.st.gameTime, dataUrl); });
+  ipcMain.on('logframe', (_e, f) => { if (engine.st) gamelog.frame(engine.st.gameTime, f && f.img ? f.img : f, f && f.tag); });
   ipcMain.handle('logs:open', () => shell.openPath(gamelog.root));
   ipcMain.on('preview', (_e, p) => { if (control && !control.isDestroyed()) control.webContents.send('preview', p); });
   ipcMain.on('capture:error', (_e, msg) => { if (control && !control.isDestroyed()) control.webContents.send('log', 'Capture error: ' + msg); });
