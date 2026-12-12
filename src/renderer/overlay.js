@@ -47,7 +47,7 @@ function placePanel(name) {
   }
   const sc = style().panelScale * (name === 'call' ? style().callScale : 1);
   el.style.transformOrigin = name === 'call' && p.x == null ? 'top center' : 'top left';
-  el.style.transform = PREVIEW ? `translate(-50%, -50%) scale(${sc})` : (name === 'call' && p.x == null ? 'translateX(-50%) ' : '') + `scale(${sc})`;
+  el.style.transform = PREVIEW ? `translate(-50%, -50%) scale(${fitPreview(el, sc)})` : (name === 'call' && p.x == null ? 'translateX(-50%) ' : '') + `scale(${sc})`;
   el.style.left = p.x != null ? p.x + 'px' : name === 'call' ? '50%' : '24px';
   if (p.y != null) el.style.top = p.y + 'px';
 }
@@ -97,11 +97,18 @@ function render(s) {
  * Call banner: a new call fades in; the one it replaces slides down and fades out
  * (cascade); when the coach has nothing new, the last call lingers and fades slowly.
  */
+// In the small settings preview, shrink a panel if needed so it always fits whole.
+function fitPreview(el, sc) {
+  const w = el.offsetWidth || 1, h = el.offsetHeight || 1;
+  const maxH = (PREVIEW === 'build' ? innerHeight - 88 - 40 : innerHeight - 24);
+  return Math.min(sc, (innerWidth - 28) / w, maxH / h);
+}
+window.addEventListener('resize', () => { if (PREVIEW && layout) { for (const n of ['stats', 'build']) placePanel(n); placeCall($('call')); } });
 const fadeMs = () => Math.round(style().callFade * 1000);
 let shownCall = null, fadeTimer = null;
 function placeCall(el) {
   const sc = style().panelScale * style().callScale;
-  if (PREVIEW) el.style.transform = `translate(-50%, -50%) scale(${Math.min(sc * 0.8, (innerWidth - 28) / Math.max(1, el.offsetWidth))})`;
+  if (PREVIEW) el.style.transform = `translate(-50%, -50%) scale(${fitPreview(el, sc * 0.8)})`;
   else if (layout && layout.panels.call && layout.panels.call.x != null) el.style.transform = `scale(${sc})`;
   else el.style.transform = `translateX(-50%) scale(${sc})`;
 }

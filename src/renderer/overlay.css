@@ -49,8 +49,21 @@ body.edit .panel.build.hidden { display: block !important; }
 /* item reasons can be hidden */
 .build.no-why .why { display: none; }
 /* preview inside the settings page */
-body.preview { background: #0E141C url(preview-map.png) center / cover no-repeat; overflow: hidden; }
-body.preview::before { content: ""; position: fixed; inset: 0; background: rgba(8,12,18,0.55); backdrop-filter: blur(3px); }
+/* Previews sit on a stand-in for the game screen (blurred terrain), not on the minimap:
+   in game these panels float over the playfield. The item build also shows a small
+   minimap in the corner, because in game it sits right above it. */
+body.preview { overflow: hidden; background:
+  radial-gradient(60% 50% at 28% 38%, rgba(86,104,62,0.75), transparent 70%),
+  radial-gradient(55% 45% at 74% 68%, rgba(104,86,58,0.7), transparent 70%),
+  radial-gradient(40% 35% at 62% 18%, rgba(46,82,98,0.55), transparent 70%),
+  radial-gradient(35% 30% at 18% 82%, rgba(70,62,44,0.7), transparent 70%),
+  #20261C; }
+body.preview::before { content: ""; position: fixed; inset: 0; background: radial-gradient(120% 100% at 50% 50%, transparent 40%, rgba(6,8,12,0.55)); backdrop-filter: blur(2px); }
+body.preview-build::after { content: ""; position: fixed; right: 8px; bottom: 8px; width: 88px; height: 88px; border-radius: 4px;
+  background: url(preview-map.png) center / cover; box-shadow: 0 0 0 2px #3A3424, 0 4px 14px rgba(0,0,0,0.5); }
+body.preview-build .panel.build { top: 40% !important; }
+/* the banner is measured at its natural one-line width, then scaled to fit the preview */
+body.preview .panel.call { width: max-content; max-width: none; white-space: nowrap; }
 body.preview #mm, body.preview #edit-hint { display: none; }
 body.preview .panel { z-index: 1; }
 body.preview .panel { left: 50% !important; top: 50% !important; transform-origin: center center !important; }
