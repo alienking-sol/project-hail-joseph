@@ -60,17 +60,39 @@ jobs:
       - run: node scripts/check-champs.js
       # A new version number → publish a GitHub Release (installer + latest.yml); installed
       # copies of the app download it automatically. Same version as an existing release → build only.
+      # A new version number → publish a GitHub Release (installer + latest.yml); installed
+      # copies of the app download it automatically. Same version as an existing release → build only.
+      # Code signing (Azure Artifact Signing) switches on by itself once these repo secrets exist:
+      # AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET, AZURE_SIGN_ENDPOINT,
+      # AZURE_SIGN_ACCOUNT, AZURE_SIGN_PROFILE, AZURE_SIGN_PUBLISHER (the name on your certificate).
       - name: Build (and publish if this version is new)
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          SIGN_ENDPOINT: ${{ secrets.AZURE_SIGN_ENDPOINT }}
+          SIGN_ACCOUNT: ${{ secrets.AZURE_SIGN_ACCOUNT }}
+          SIGN_PROFILE: ${{ secrets.AZURE_SIGN_PROFILE }}
+          SIGN_PUBLISHER: ${{ secrets.AZURE_SIGN_PUBLISHER }}
         run: |
           V=$(node -p "require('./package.json').version")
+          SIGN=()
+          if [ -n "$AZURE_CLIENT_ID" ] && [ -n "$SIGN_ENDPOINT" ]; then
+            echo "Signing with Azure Artifact Signing as $SIGN_PUBLISHER"
+            SIGN=(-c.win.azureSignOptions.endpoint="$SIGN_ENDPOINT"
+                  -c.win.azureSignOptions.codeSigningAccountName="$SIGN_ACCOUNT"
+                  -c.win.azureSignOptions.certificateProfileName="$SIGN_PROFILE"
+                  -c.win.azureSignOptions.publisherName="$SIGN_PUBLISHER")
+          else
+            echo "No signing secrets yet — building unsigned"
+          fi
           if gh release view "v$V" > /dev/null 2>&1; then
             echo "v$V already released — building without publishing"
-            npx electron-builder --win nsis --publish never
+            npx electron-builder --win nsis --publish never "${SIGN[@]}"
           else
-            npx electron-builder --win nsis --publish always
+            npx electron-builder --win nsis --publish always "${SIGN[@]}"
           fi
       - uses: actions/upload-artifact@v4
         with:
