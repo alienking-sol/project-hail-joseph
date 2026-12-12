@@ -265,6 +265,12 @@ app.whenReady().then(() => {
     send: (s) => { if (control && !control.isDestroyed()) control.webContents.send('update:status', s); },
   });
   ipcMain.handle('update:status', () => updater.status());
+  // item art for the settings-page previews
+  ipcMain.handle('icons:items', async (_e, ids) => {
+    const out = {};
+    for (const id of (ids || []).slice(0, 12)) { try { const u = await icons.itemIcon(id); if (u) out[id] = u; } catch (e) { /* offline */ } }
+    return out;
+  });
   ipcMain.handle('update:check', () => { updater.check(); return updater.status(); });
   ipcMain.handle('update:install', () => updater.install());
   setInterval(tick, 250);

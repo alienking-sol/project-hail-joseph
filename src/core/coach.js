@@ -308,7 +308,13 @@ class Coach {
 
     // drop calls whose feature is off in this edition
     const F = this.feats;
-    const allowed = (x) => F.liveCalls !== false && (
+    const U = this.kinds || {};
+    const FIGHT = ['fight', 'lostfight', 'carrydead', 'take', 'event', 'missing', 'sideopen'];
+    const JUNGLE = ['jungler', 'spotted', 'unseen', 'firstclear', 'gank', 'scuttle', 'jgobj', 'respect'];
+    const OBJ = ['objective'];
+    const userOk = (x) => FIGHT.includes(x.kind) ? U.fights !== false : JUNGLE.includes(x.kind) ? U.jungle !== false
+      : OBJ.includes(x.kind) ? U.objectives !== false : U.laning !== false;
+    const allowed = (x) => userOk(x) && F.liveCalls !== false && (
       ['jungler', 'spotted', 'unseen', 'firstclear', 'missing', 'gank', 'scuttle'].includes(x.kind) ? F.junglerTracking
         : ['take', 'objective', 'event', 'jgobj', 'fight', 'lostfight', 'carrydead'].includes(x.kind) ? F.objectiveCalls
           : F.laningCalls);

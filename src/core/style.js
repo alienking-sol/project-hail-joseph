@@ -17,10 +17,24 @@
     markerLabel: 'both',   // both | name | time | none
     markerFade: 45,        // seconds a marker stays on the map
     spotColor: '#7CF0A0',  // ward / objective highlight for the current call
+    // coach call banner
+    callScale: 1,          // banner size on top of panelScale
+    callSeconds: 6,        // how long a call stays up before it starts to fade
+    callFade: 2.6,         // fade-out length (s)
+    callCascade: true,     // the replaced call slides down and fades
+    callBudget: 6,         // most calls in any 5 minutes
+    kJungle: true, kLaning: true, kObjectives: true, kFights: true,   // which kinds of calls
+    // stats panel
+    statsCsm: true, statsGpm: true, statsKda: true,
+    gpmMode: 'avg',        // avg (whole game) | recent (last minute)
+    // item build panel
+    buildCount: 6, buildReasons: true, buildComp: true,
   };
   const LIMITS = {
     panelOpacity: [0.3, 1], panelScale: [0.75, 1.5], markerOpacity: [0.3, 1], markerSize: [0.6, 1.8], markerFade: [10, 120],
+    callScale: [0.75, 1.6], callSeconds: [3, 12], callFade: [0, 5], callBudget: [3, 8], buildCount: [3, 6],
   };
+  const BOOLS = ['callCascade', 'kJungle', 'kLaning', 'kObjectives', 'kFights', 'statsCsm', 'statsGpm', 'statsKda', 'buildReasons', 'buildComp'];
   const SWATCHES = ['#F2B65A', '#FFE45C', '#FFFFFF', '#B7F171', '#7CF0A0', '#FFF3C4', '#E8C9FF'];
 
   function hexToRgb(hex) {
@@ -65,6 +79,10 @@
     for (const k of ['markerColor', 'spotColor']) if (readerSees(out[k])) out[k] = DEFAULT_STYLE[k];
     if (!['dashed', 'solid', 'dot'].includes(out.markerStyle)) out.markerStyle = DEFAULT_STYLE.markerStyle;
     if (!['both', 'name', 'time', 'none'].includes(out.markerLabel)) out.markerLabel = DEFAULT_STYLE.markerLabel;
+    if (!['avg', 'recent'].includes(out.gpmMode)) out.gpmMode = DEFAULT_STYLE.gpmMode;
+    for (const k of BOOLS) out[k] = typeof out[k] === 'boolean' ? out[k] : DEFAULT_STYLE[k];
+    out.callBudget = Math.round(out.callBudget); out.buildCount = Math.round(out.buildCount);
+    if (!out.statsCsm && !out.statsGpm && !out.statsKda) out.statsCsm = true;   // keep at least one tile
     return out;
   }
 

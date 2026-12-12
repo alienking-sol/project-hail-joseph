@@ -16,10 +16,8 @@
   <nav class="rail" aria-label="Sections">
     <button class="nav active" data-page="live"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7"/></svg>Live</button>
     <button class="nav" data-page="profile"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>Profile</button>
-    <button class="nav" data-page="coach"><svg viewBox="0 0 24 24"><path d="M4 5h16v10H8l-4 4z"/><path d="M8 9h8M8 12h5"/></svg>Coaching</button>
+    <button class="nav" data-page="overlay"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2"/><rect x="6" y="7" width="6" height="4" rx="1"/><rect x="14" y="12" width="4" height="4" rx="1"/></svg>Coaching &amp; overlay</button>
     <button class="nav" data-page="voice"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Voice</button>
-    <button class="nav" data-page="overlay"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2"/><rect x="6" y="7" width="6" height="4" rx="1"/><rect x="14" y="12" width="4" height="4" rx="1"/></svg>Overlay</button>
-    <button class="nav" data-page="appearance"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18c1.5 0 2-1 2-2s-1-1.5-1-2.5S14 15 15.5 15H18a3 3 0 0 0 3-3 9 9 0 0 0-9-9z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="14.5" cy="7" r="1"/></svg>Appearance</button>
     <button class="nav" data-page="minimap"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 18 18 4M9 20c0-3 2-5 5-5"/></svg>Minimap</button>
     <button class="nav" data-page="logs"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 15h7M9 7h3"/></svg>Logs and testing</button>
     <button class="nav" data-page="about"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>About</button>
@@ -87,15 +85,6 @@
       </div>
     </section>
 
-    <section class="page" id="page-coach">
-      <h1 class="title">Coaching</h1>
-      <div class="group">
-        <label class="row"><span><b>Coaching calls</b><small>Jungler tracking, laning and recall timing, objectives</small></span><input type="checkbox" class="switch" id="calls"></label>
-        <label class="row"><span><b>Enemy last-seen markers</b><small>Where each enemy was last seen, drawn on your minimap</small></span><input type="checkbox" class="switch" id="ghosts"></label>
-      </div>
-      <p class="note">Calls point out windows the game data shows (recalls, ganks, objectives, power spikes) and leave the decision to you. At most about one a minute. Laning tips run until 14:00, or until your lane's first turret falls. After that you only get jungler and objective calls.</p>
-    </section>
-
     <section class="page" id="page-voice">
       <h1 class="title">Voice</h1>
       <div class="group">
@@ -109,49 +98,89 @@
       <p class="note" id="voice-status"></p>
     </section>
 
-    <section class="page" id="page-overlay">
-      <h1 class="title">Overlay</h1>
+    <section class="page wide" id="page-overlay">
+      <h1 class="title">Coaching &amp; overlay</h1>
       <div class="cta">
-        <div><b>Arrange the in-game panels</b><small>Shows the overlay with sample data. Drag the panels where you want them, then click Done.</small></div>
-        <button class="btn primary" id="edit-layout">Edit layout</button>
+        <div><b>Arrange the in-game panels</b><small>Shows the overlay with sample data. Drag the panels where you want them, then click Done. Ctrl+Shift+L does the same in game; Ctrl+Shift+H hides or shows the overlay.</small></div>
+        <span class="upd-actions"><button class="btn ghost" id="reset-layout">Reset positions</button><button class="btn primary" id="edit-layout">Edit layout</button></span>
       </div>
       <div class="group">
-        <label class="row"><span><b>Stats</b><small>CS per minute, gold per minute, KDA and kill participation</small></span><input type="checkbox" class="switch" id="v-stats"></label>
-        <label class="row"><span><b>Item build</b><small>Items picked against the enemy team</small></span><input type="checkbox" class="switch" id="v-build"></label>
-        <label class="row"><span><b>Coach call banner</b><small>The call text at the top of your screen</small></span><input type="checkbox" class="switch" id="v-call"></label>
-        <label class="row"><span><b>Hide overlay from screen capture</b><small>On: your recordings and OBS don't show the overlay, and the minimap reader can't mistake its markers for real icons. Off: recordings include the overlay.</small></span><input type="checkbox" class="switch" id="hidecap"></label>
+        <label class="row"><span><b>Panel background</b><small>Stats, item build and call banner</small></span><span class="range"><input type="range" data-k="panelOpacity" min="0.3" max="1" step="0.05"><output></output></span></label>
+        <label class="row"><span><b>Panel size</b></span><span class="range"><input type="range" data-k="panelScale" min="0.75" max="1.5" step="0.05"><output></output></span></label>
+        <label class="row"><span><b>Hide overlay from screen capture</b><small>On: recordings and OBS don't show the overlay. Off: they do.</small></span><input type="checkbox" class="switch" id="hidecap"></label>
       </div>
-      <div class="actions"><button class="btn ghost" id="reset-layout">Reset panel positions</button></div>
-      <p class="note">Shortcuts: Ctrl+Shift+L edits the layout, Ctrl+Shift+H hides or shows the overlay.</p>
-    </section>
 
-    <section class="page wide" id="page-appearance">
-      <h1 class="title">Appearance</h1>
-      <div class="appear">
-        <div>
-          <h2 class="h2">Last-seen markers</h2>
+      <section class="ov-card">
+        <div class="ov-set">
+          <h2 class="h2">Coach calls</h2>
           <div class="group">
-            <div class="row static"><span><b>Colour</b><small id="color-msg">Reds and blues are blocked so markers are never mistaken for champion icons</small></span><span class="swatches" id="sw-marker"></span></div>
-            <label class="row"><span><b>Opacity</b></span><span class="range"><input type="range" id="st-markerOpacity" min="0.3" max="1" step="0.05"><output></output></span></label>
-            <label class="row"><span><b>Size</b></span><span class="range"><input type="range" id="st-markerSize" min="0.6" max="1.8" step="0.05"><output></output></span></label>
-            <div class="row static"><span><b>Style</b></span><span class="seg" id="seg-markerStyle"><button data-v="dashed">Dashed ring</button><button data-v="solid">Solid ring</button><button data-v="dot">Dot</button></span></div>
-            <div class="row static"><span><b>Label</b></span><span class="seg" id="seg-markerLabel"><button data-v="both">Name and time</button><button data-v="name">Name</button><button data-v="time">Time</button><button data-v="none">None</button></span></div>
-            <label class="row"><span><b>Stays on the map for</b><small>Markers fade over this time, then disappear</small></span><span class="range"><input type="range" id="st-markerFade" min="10" max="120" step="5"><output></output></span></label>
+            <label class="row"><span><b>Coaching calls</b><small>Calls point out windows the game data shows and leave the decision to you</small></span><input type="checkbox" class="switch" id="calls"></label>
+            <label class="row"><span><b>Show the call banner</b><small>Off: calls are only spoken (if voice is on)</small></span><input type="checkbox" class="switch" id="v-call"></label>
+            <div class="row static"><span><b>What to call</b></span><span class="chips">
+              <label class="chip"><input type="checkbox" data-k="kJungle"><span>Jungler</span></label>
+              <label class="chip"><input type="checkbox" data-k="kLaning"><span>Laning &amp; recalls</span></label>
+              <label class="chip"><input type="checkbox" data-k="kObjectives"><span>Objectives</span></label>
+              <label class="chip"><input type="checkbox" data-k="kFights"><span>Teamfights</span></label>
+            </span></div>
+            <label class="row"><span><b>Most calls per 5 minutes</b><small>Urgent jungler warnings always get through</small></span><span class="range"><input type="range" data-k="callBudget" min="3" max="8" step="1"><output></output></span></label>
+            <label class="row"><span><b>On screen for</b></span><span class="range"><input type="range" data-k="callSeconds" min="3" max="12" step="1"><output></output></span></label>
+            <label class="row"><span><b>Fade-out</b></span><span class="range"><input type="range" data-k="callFade" min="0" max="5" step="0.2"><output></output></span></label>
+            <label class="row"><span><b>Cascade</b><small>The replaced call slides down as the new one appears</small></span><input type="checkbox" class="switch" data-k="callCascade"></label>
+            <label class="row"><span><b>Banner size</b></span><span class="range"><input type="range" data-k="callScale" min="0.75" max="1.6" step="0.05"><output></output></span></label>
           </div>
-          <h2 class="h2">Panels</h2>
-          <div class="group">
-            <label class="row"><span><b>Background opacity</b><small>Stats, item build and call banner</small></span><span class="range"><input type="range" id="st-panelOpacity" min="0.3" max="1" step="0.05"><output></output></span></label>
-            <label class="row"><span><b>Size</b></span><span class="range"><input type="range" id="st-panelScale" min="0.75" max="1.5" step="0.05"><output></output></span></label>
-            <div class="row static"><span><b>Ward and objective highlight</b><small>Pulsing ring on the minimap for the current call</small></span><span class="swatches" id="sw-spot"></span></div>
-          </div>
-          <div class="actions"><button class="btn ghost" id="st-reset">Reset appearance</button></div>
         </div>
-        <aside class="preview-box">
-          <canvas id="st-preview" width="440" height="440"></canvas>
-          <div class="mini-panel" id="st-panel"><span>CS / min</span><b>7.4</b></div>
-          <p class="note">Preview. Changes apply to the overlay right away.</p>
-        </aside>
-      </div>
+        <div class="ov-prev">
+          <iframe class="pv" id="pv-call" src="overlay.html?preview=call" title="Call banner preview"></iframe>
+          <div class="pv-foot"><span>Live preview — loops three sample calls</span><button class="btn ghost" id="pv-replay">Replay</button></div>
+        </div>
+      </section>
+
+      <section class="ov-card">
+        <div class="ov-set">
+          <h2 class="h2">Stats</h2>
+          <div class="group">
+            <label class="row"><span><b>Show the stats panel</b></span><input type="checkbox" class="switch" id="v-stats"></label>
+            <div class="row static"><span><b>Tiles</b></span><span class="chips">
+              <label class="chip"><input type="checkbox" data-k="statsCsm"><span>CS / min</span></label>
+              <label class="chip"><input type="checkbox" data-k="statsGpm"><span>Gold / min</span></label>
+              <label class="chip"><input type="checkbox" data-k="statsKda"><span>KDA</span></label>
+            </span></div>
+            <div class="row static"><span><b>Gold / min shows</b><small>The other one appears underneath</small></span><span class="seg" data-k="gpmMode"><button data-v="avg">Game average</button><button data-v="recent">Last minute</button></span></div>
+          </div>
+        </div>
+        <div class="ov-prev"><iframe class="pv short" id="pv-stats" src="overlay.html?preview=stats" title="Stats preview"></iframe></div>
+      </section>
+
+      <section class="ov-card">
+        <div class="ov-set">
+          <h2 class="h2">Item build</h2>
+          <div class="group">
+            <label class="row"><span><b>Show the item build</b><small>Picked against the enemy comp, what they've bought and who's fed</small></span><input type="checkbox" class="switch" id="v-build"></label>
+            <label class="row"><span><b>Items shown</b></span><span class="range"><input type="range" data-k="buildCount" min="3" max="6" step="1"><output></output></span></label>
+            <label class="row"><span><b>Reasons under items</b><small>Like “anti-heal” or “vs fed Katarina”</small></span><input type="checkbox" class="switch" data-k="buildReasons"></label>
+            <label class="row"><span><b>Damage split bar</b><small>Enemy AD / AP share, crowd control and healers</small></span><input type="checkbox" class="switch" data-k="buildComp"></label>
+          </div>
+        </div>
+        <div class="ov-prev"><iframe class="pv" id="pv-build" src="overlay.html?preview=build" title="Item build preview"></iframe></div>
+      </section>
+
+      <section class="ov-card">
+        <div class="ov-set">
+          <h2 class="h2">Minimap markers</h2>
+          <div class="group">
+            <label class="row"><span><b>Enemy last-seen markers</b><small>Where each enemy was last seen</small></span><input type="checkbox" class="switch" id="ghosts"></label>
+            <div class="row static"><span><b>Colour</b><small id="color-msg">Reds and blues are blocked so markers are never mistaken for champion icons</small></span><span class="swatches" id="sw-marker"></span></div>
+            <label class="row"><span><b>Opacity</b></span><span class="range"><input type="range" data-k="markerOpacity" min="0.3" max="1" step="0.05"><output></output></span></label>
+            <label class="row"><span><b>Size</b></span><span class="range"><input type="range" data-k="markerSize" min="0.6" max="1.8" step="0.05"><output></output></span></label>
+            <div class="row static"><span><b>Style</b></span><span class="seg" data-k="markerStyle"><button data-v="dashed">Dashed ring</button><button data-v="solid">Solid ring</button><button data-v="dot">Dot</button></span></div>
+            <div class="row static"><span><b>Label</b></span><span class="seg" data-k="markerLabel"><button data-v="both">Name and time</button><button data-v="name">Name</button><button data-v="time">Time</button><button data-v="none">None</button></span></div>
+            <label class="row"><span><b>Stays on the map for</b><small>Markers fade over this time, then disappear</small></span><span class="range"><input type="range" data-k="markerFade" min="10" max="120" step="5"><output></output></span></label>
+            <div class="row static"><span><b>Ward and objective highlight</b><small>Pulsing ring for the current call</small></span><span class="swatches" id="sw-spot"></span></div>
+          </div>
+        </div>
+        <div class="ov-prev"><canvas id="st-preview" width="440" height="440"></canvas></div>
+      </section>
+      <div class="actions"><button class="btn ghost" id="st-reset">Reset all to defaults</button></div>
     </section>
 
     <section class="page" id="page-minimap">

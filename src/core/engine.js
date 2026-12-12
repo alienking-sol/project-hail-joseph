@@ -9,6 +9,7 @@ const { Coach } = require('./coach');
 const { buildFor } = require('./itembuild');
 const { zoneOf } = require('./mapgeo');
 const { features } = require('./features');
+const HJStyle = require('./style');
 
 class Engine {
   constructor(settings) {
@@ -155,6 +156,11 @@ class Engine {
       if (st.opp) markFinished(st.opp.items, this.dd);
     }
     this.coach.champData = this.dd && this.dd.champData;
+    // the user's call settings (Coaching & overlay page)
+    const sty = HJStyle.sanitize(this.settings.style);
+    this.coach.cfg.showSeconds = sty.callSeconds;
+    this.coach.cfg.budget = sty.callBudget;
+    this.coach.kinds = { jungle: sty.kJungle, laning: sty.kLaning, objectives: sty.kObjectives, fights: sty.kFights };
     const call = this.settings.callsEnabled === false ? null : this.coach.evaluate(st || testStats(mm), mm, now);
     return { now, callsOn: this.settings.callsEnabled !== false, stats: st, minimap: mm, call, build: this.feats.itemBuild ? this._build(st, wallNow) : null, features: this.feats };
   }

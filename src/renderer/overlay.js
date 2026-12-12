@@ -1,4 +1,11 @@
-/* In-game overlay: stats panel, coach call banner, minimap layer. */
+/* In-game overlay: stats panel, coach call banner, minimap layer.
+ * Also runs inside the settings page as a live preview: overlay.html?preview=call|stats|build
+ * (no Electron bridge there; the page sends settings with postMessage). */
+const PREVIEW = new URLSearchParams(location.search).get('preview');
+if (PREVIEW && !window.hj) {
+  const handlers = {};
+  window.hj = { on: (ch, fn) => { handlers[ch] = fn; }, invoke: () => Promise.resolve(), send: () => {}, _h: handlers };
+}
 let layout = null;
 const style = () => (layout && layout.style) || HJStyle.DEFAULT_STYLE;
 let icons = {};          // itemId -> data URL
@@ -20,6 +27,7 @@ hj.on('layout', (l) => {
   mm.style.width = l.minimap.size + 'px'; mm.style.height = l.minimap.size + 'px';
   mm.width = Math.round(l.minimap.size * dpr); mm.height = Math.round(l.minimap.size * dpr);
   document.documentElement.style.setProperty('--pa', String(style().panelOpacity));
+  document.documentElement.style.setProperty('--fade', style().callFade + 's');
   for (const n of ['stats', 'call', 'build']) {
     placePanel(n);
     const el = document.querySelector(`[data-panel="${n}"]`);
@@ -37,9 +45,9 @@ function placePanel(name) {
     const m = layout.minimap;
     p = { x: Math.round(m.x + m.size - 300), y: Math.round(m.y - 270) };
   }
-  const sc = style().panelScale;
+  const sc = style().panelScale * (name === 'call' ? style().callScale : 1);
   el.style.transformOrigin = name === 'call' && p.x == null ? 'top center' : 'top left';
-  el.style.transform = (name === 'call' && p.x == null ? 'translateX(-50%) ' : '') + `scale(${sc})`;
+  el.style.transform = PREVIEW ? `translate(-50%, -50%) scale(${sc})` : (name === 'call' && p.x == null ? 'translateX(-50%) ' : '') + `scale(${sc})`;
   el.style.left = p.x != null ? p.x + 'px' : name === 'call' ? '50%' : '24px';
   if (p.y != null) el.style.top = p.y + 'px';
 }
@@ -62,9 +70,17 @@ function render(s) {
     csm.className = 'value' + (me.role === 'UTILITY' ? '' : me.csPerMin >= me.csTarget ? ' good' : me.csPerMin < me.csTarget - 1.5 ? ' bad' : '');
     $('s-cs').textContent = `${me.cs} CS`;
     // whole-game average (what the end screen and match history compare), with the last minute as the trend
-    $('s-gpm').textContent = Math.round(me.gpm);
-    $('s-gpm-now').textContent = me.gpmNow != null && st.gameTime >= 120
-      ? `last min ${Math.round(me.gpmNow)} ${me.gpmNow >= me.gpm * 1.05 ? '▲' : me.gpmNow <= me.gpm * 0.95 ? '▼' : '·'}` : 'game average';
+    const sty = style();
+    const recent = me.gpmNow != null && st.gameTime >= 120;
+    if (sty.gpmMode === 'recent' && recent) {
+      $('s-gpm').textContent = Math.round(me.gpmNow);
+      $('s-gpm-now').textContent = `game avg ${Math.round(me.gpm)}`;
+    } else {
+      $('s-gpm').textContent = Math.round(me.gpm);
+      $('s-gpm-now').textContent = recent ? `last min ${Math.round(me.gpmNow)} ${me.gpmNow >= me.gpm * 1.05 ? '▲' : me.gpmNow <= me.gpm * 0.95 ? '▼' : '·'}` : 'game average';
+    }
+    const tiles = document.querySelectorAll('#stats .tile');
+    tiles[0].classList.toggle('hidden', !sty.statsCsm); tiles[1].classList.toggle('hidden', !sty.statsGpm); tiles[2].classList.toggle('hidden', !sty.statsKda);
     $('s-kda').textContent = `${me.kills}/${me.deaths}/${me.assists}`;
     $('s-kp').textContent = `KP ${Math.round(me.kp * 100)}%`;
   }
@@ -81,11 +97,12 @@ function render(s) {
  * Call banner: a new call fades in; the one it replaces slides down and fades out
  * (cascade); when the coach has nothing new, the last call lingers and fades slowly.
  */
-const FADE_MS = 2600;
+const fadeMs = () => Math.round(style().callFade * 1000);
 let shownCall = null, fadeTimer = null;
 function placeCall(el) {
-  const sc = style().panelScale;
-  if (layout && layout.panels.call && layout.panels.call.x != null) el.style.transform = `scale(${sc})`;
+  const sc = style().panelScale * style().callScale;
+  if (PREVIEW) el.style.transform = `translate(-50%, -50%) scale(${Math.min(sc * 0.8, (innerWidth - 28) / Math.max(1, el.offsetWidth))})`;
+  else if (layout && layout.panels.call && layout.panels.call.x != null) el.style.transform = `scale(${sc})`;
   else el.style.transform = `translateX(-50%) scale(${sc})`;
 }
 function renderCall(call) {
@@ -95,7 +112,7 @@ function renderCall(call) {
   if (call) {
     if (fadeTimer) { clearTimeout(fadeTimer); fadeTimer = null; }
     if (key !== shownCall) {
-      if (shownCall && !callEl.classList.contains('hidden')) cascadeOut(callEl);
+      if (shownCall && !callEl.classList.contains('hidden') && style().callCascade) cascadeOut(callEl);
       shownCall = key;
       callEl.className = `panel call lvl-${call.level || 'info'}`;
       callEl.querySelector('.tag').textContent = call.kind;
@@ -107,7 +124,7 @@ function renderCall(call) {
     placeCall(callEl);
   } else if (shownCall && !fadeTimer) {
     callEl.classList.add('fading');
-    fadeTimer = setTimeout(() => { callEl.className = 'panel call hidden'; shownCall = null; fadeTimer = null; }, FADE_MS);
+    fadeTimer = setTimeout(() => { callEl.className = 'panel call hidden'; shownCall = null; fadeTimer = null; }, fadeMs());
   }
 }
 function cascadeOut(el) {
@@ -180,10 +197,15 @@ function renderBuild(b) {
   if (c.healers) tags.push(`${c.healers} heal`);
   if (c.tanks) tags.push(`${c.tanks} tank${c.tanks > 1 ? 's' : ''}`);
   $('b-tags').textContent = tags.join(' · ');
-  const key = JSON.stringify(b.items.map((i) => [i.id, i.owned, i.reason])) + Object.keys(icons).length;
+  const sty = style();
+  el.querySelector('.dmgbar').classList.toggle('hidden', !sty.buildComp);
+  el.querySelector('.b-legend').classList.toggle('hidden', !sty.buildComp);
+  el.classList.toggle('no-why', !sty.buildReasons);
+  const items = b.items.slice(0, sty.buildCount);
+  const key = JSON.stringify(items.map((i) => [i.id, i.owned, i.reason])) + Object.keys(icons).length;
   if (key === lastBuildKey) return;
   lastBuildKey = key;
-  $('b-items').innerHTML = b.items.map((i) => {
+  $('b-items').innerHTML = items.map((i) => {
     const sit = i.reason !== 'core' && i.reason !== 'boots' && i.reason !== 'flex';
     const img = icons[i.id] ? `<img src="${icons[i.id]}" title="${esc(i.name)}">` : `<div class="ph" title="${esc(i.name)}"></div>`;
     return `<div class="it${i.owned ? ' owned' : ''}${sit ? ' sit' : ''}">${img}<div class="why">${esc(shortWhy(i))}</div></div>`;
@@ -200,6 +222,44 @@ const DEMO = {
   minimap: null,
   call: { kind: 'back', text: 'Wave crashed — recall window (1,350g)', level: 'go' },
   build: { cls: 'AP_ONHIT', comp: { adPct: 68, apPct: 32, ccLevel: 'Medium', healers: 2, tanks: 1 }, items: [
-    { id: 1, name: "Nashor's Tooth", reason: 'core' }, { id: 2, name: 'Riftmaker', reason: 'core' }, { id: 3, name: "Berserker's Greaves", reason: 'boots' },
-    { id: 4, name: 'Morellonomicon', reason: 'anti-heal · 2 healers' }, { id: 5, name: "Zhonya's Hourglass", reason: 'vs 68% AD' }, { id: 6, name: "Rabadon's Deathcap", reason: 'core' }] },
+    { id: 3115, name: "Nashor's Tooth", reason: 'core' }, { id: 3006, name: "Berserker's Greaves", reason: 'boots' }, { id: 3157, name: "Zhonya's Hourglass", reason: 'vs fed Katarina' },
+    { id: 4633, name: 'Riftmaker', reason: 'core' }, { id: 3165, name: 'Morellonomicon', reason: 'anti-heal · Briar, Aatrox' }, { id: 3089, name: "Rabadon's Deathcap", reason: 'core' }] },
 };
+
+/* ---- settings-page preview ---- */
+if (PREVIEW) {
+  document.body.classList.add('preview', 'preview-' + PREVIEW);
+  const SAMPLE_CALLS = [
+    { kind: 'jungler', text: 'Kayn near you', level: 'danger' },
+    { kind: 'back', text: 'Wave crashed — recall window (1,350g)', level: 'go' },
+    { kind: 'objective', text: 'Voidgrubs in 1:10 — slow push now for lane priority', level: 'info' },
+  ];
+  let loop = null, step = 0;
+  const base = () => ({ panels: {}, minimap: { x: -9999, y: 0, size: 10 }, visible: {}, edit: false, showGhosts: true });
+  const apply = (sty) => {
+    layout = Object.assign(base(), { style: sty });
+    window.hj._h.layout(layout);
+    lastBuildKey = '';
+    render(Object.assign({}, DEMO, { call: PREVIEW === 'call' ? null : DEMO.call }));
+  };
+  // call preview: show each sample for callSeconds, cascade to the next, then let the last one fade
+  const play = () => {
+    clearTimeout(loop);
+    const sty = style();
+    const run = () => {
+      if (step < SAMPLE_CALLS.length) { renderCall(SAMPLE_CALLS[step]); step++; loop = setTimeout(run, sty.callSeconds * 1000); }
+      else { renderCall(null); step = 0; loop = setTimeout(run, sty.callFade * 1000 + 1200); }
+    };
+    step = 0; shownCall = null; clearTimeout(fadeTimer); fadeTimer = null;
+    $('call').className = 'panel call hidden';
+    run();
+  };
+  window.addEventListener('message', (e) => {
+    const m = e.data || {};
+    if (m.type === 'style') { apply(HJStyle.sanitize(m.style)); if (PREVIEW === 'call' && m.replay) play(); }
+    if (m.type === 'play' && PREVIEW === 'call') play();
+    if (m.type === 'icons') { Object.assign(icons, m.icons || {}); lastBuildKey = ''; render(Object.assign({}, DEMO, { call: null })); }
+  });
+  apply(HJStyle.DEFAULT_STYLE);
+  if (PREVIEW === 'call') play();
+}

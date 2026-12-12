@@ -335,3 +335,21 @@ img.item, .ph.item, .item.empty { width: 26px; height: 26px; border-radius: 6px;
 
 .hidden { display: none !important; }
 .upd-actions { display: flex; gap: 8px; }
+
+/* Coaching & overlay page: each overlay part gets its settings and a live preview side by side */
+.ov-card { display: grid; grid-template-columns: minmax(380px, 1fr) 400px; gap: 24px; align-items: start; margin-top: 30px; }
+.ov-card .group { margin-bottom: 0; }
+.ov-prev { position: sticky; top: 12px; padding-top: 44px; }
+.ov-prev canvas { width: 400px; height: 400px; border-radius: 16px; border: 1px solid var(--line); display: block; }
+.pv { width: 400px; height: 300px; border: 1px solid var(--line); border-radius: 16px; display: block; background: var(--ink); }
+.pv.short { height: 170px; }
+#pv-build { height: 340px; }
+.pv-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; color: var(--faint); font-size: 12px; }
+.pv-foot .btn { padding: 5px 12px; font-size: 12.5px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.chip { display: inline-flex; cursor: pointer; }
+.chip input { position: absolute; opacity: 0; pointer-events: none; }
+.chip span { padding: 6px 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--ink); color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+.chip input:checked + span { background: var(--high); color: var(--text); border-color: #4A5C7E; }
+.chip input:focus-visible + span { outline: 2px solid var(--amber); outline-offset: 2px; }
+@media (max-width: 1000px) { .ov-card { grid-template-columns: 1fr; } .ov-prev { position: static; padding-top: 0; } }

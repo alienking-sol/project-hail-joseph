@@ -6,7 +6,7 @@ body.edit .panel { outline: 2px dashed #f5c542; cursor: move; }
 body.edit .panel.call.hidden, body.edit .panel.build.hidden { display: flex !important; }
 body.edit .panel.build.hidden { display: block !important; }
 
-.call { left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 10px 20px 10px 14px; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; white-space: nowrap; border-radius: 999px; transition: opacity 2.6s ease-in; }
+.call { left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 10px 20px 10px 14px; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; white-space: nowrap; border-radius: 999px; transition: opacity var(--fade, 2.6s) ease-in; }
 .call.enter { animation: pop .35s ease-out; }
 .call.fading { opacity: 0; }
 .call.cascade { pointer-events: none; animation: cascade 1.4s ease-in forwards; z-index: -1; }
@@ -45,3 +45,14 @@ body.edit .panel.build.hidden { display: block !important; }
 .it.sit img { border-color: rgba(255,207,107,0.6); }
 #mm { position: absolute; pointer-events: none; }
 #edit-hint { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); background: #f5c542; color: #111; padding: 4px 10px; border-radius: 4px; font-size: 13px; }
+
+/* item reasons can be hidden */
+.build.no-why .why { display: none; }
+/* preview inside the settings page */
+body.preview { background: #0E141C url(preview-map.png) center / cover no-repeat; overflow: hidden; }
+body.preview::before { content: ""; position: fixed; inset: 0; background: rgba(8,12,18,0.55); backdrop-filter: blur(3px); }
+body.preview #mm, body.preview #edit-hint { display: none; }
+body.preview .panel { z-index: 1; }
+body.preview .panel { left: 50% !important; top: 50% !important; transform-origin: center center !important; }
+body.preview.preview-call .panel.call { top: 28% !important; }
+body.preview:not(.preview-call) .panel.call, body.preview:not(.preview-stats) #stats, body.preview:not(.preview-build) #build { display: none !important; }
