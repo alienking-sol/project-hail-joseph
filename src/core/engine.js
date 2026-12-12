@@ -100,13 +100,24 @@ class Engine {
 
   setGameData(dd) { this.dd = dd; this.buildCache = null; }
 
-  // Recompute the item build every 10s (enemy items change it)
+  // Recompute the item build every 10s (enemy items change it). The panel only switches to a
+  // different build once the new one has held for 3 checks in a row (30s), so it doesn't
+  // flip back and forth as kills and gold swing — except right after you buy something.
   _build(st, wallNow) {
     if (!st || !this.dd || !this.dd.champData) return this.buildCache ? this.buildCache.value : null;
     if (this.buildCache && wallNow - this.buildCache.at < 10) return this.buildCache.value;
-    let value = null;
-    try { value = buildFor(st.me, st.enemies, this.dd.champData, this.dd.itemJson); } catch (e) { value = null; }
-    this.buildCache = { at: wallNow, value };
+    let fresh = null;
+    try { fresh = buildFor(st.me, st.enemies, this.dd.champData, this.dd.itemJson); } catch (e) { fresh = null; }
+    const sig = (b) => (b ? b.items.map((i) => i.id).join(',') : '');
+    const owned = (st.me.items || []).map((i) => i.itemID).sort().join(',');
+    const prev = this.buildCache;
+    let value = fresh, streak = 0;
+    if (prev && prev.value && fresh && prev.owned === owned && sig(fresh) !== sig(prev.value)) {
+      streak = prev.pendingSig === sig(fresh) ? prev.streak + 1 : 1;
+      value = streak >= 3 ? fresh : Object.assign({}, prev.value, { comp: fresh.comp });   // keep showing the old picks for now
+      if (streak >= 3) streak = 0;
+    }
+    this.buildCache = { at: wallNow, value, owned, pendingSig: streak ? sig(fresh) : '', streak };
     return value;
   }
 

@@ -87,7 +87,7 @@ function render(s) {
 
   renderBuild(s.build);
 
-  renderCall(s.call);
+  if (!PREVIEW) renderCall(s.call);     // in the settings preview the sample loop drives the banner
   for (const el of document.querySelectorAll('[data-panel]')) el.classList.toggle('off', !!el.dataset.off);
 
   drawMinimap(s);
@@ -229,34 +229,65 @@ const DEMO = {
 /* ---- settings-page preview ---- */
 if (PREVIEW) {
   document.body.classList.add('preview', 'preview-' + PREVIEW);
+  const offEl = document.createElement('div'); offEl.id = 'pv-off'; offEl.className = 'hidden'; document.body.appendChild(offEl);
+  // one sample per kind of call, so switching a kind off removes it from the loop
   const SAMPLE_CALLS = [
-    { kind: 'jungler', text: 'Kayn near you', level: 'danger' },
-    { kind: 'back', text: 'Wave crashed — recall window (1,350g)', level: 'go' },
-    { kind: 'objective', text: 'Voidgrubs in 1:10 — slow push now for lane priority', level: 'info' },
+    { k: 'kJungle', kind: 'jungler', text: 'Kha\'Zix near you', level: 'danger' },
+    { k: 'kLaning', kind: 'back', text: 'Wave crashed — recall window (1,350g)', level: 'go' },
+    { k: 'kObjectives', kind: 'objective', text: 'Voidgrubs in 1:10 — slow push now for lane priority', level: 'info' },
+    { k: 'kFights', kind: 'fight', text: 'Fight forming: 5v4, 30s before they\'re back — numbers advantage', level: 'go' },
   ];
-  let loop = null, step = 0;
+  let loop = null, step = 0, vis = { calls: true, call: true, stats: true, build: true };
   const base = () => ({ panels: {}, minimap: { x: -9999, y: 0, size: 10 }, visible: {}, edit: false, showGhosts: true });
+  const offMsg = () => {
+    const sty = style();
+    if (PREVIEW === 'call') {
+      if (!vis.calls) return 'Coaching calls are off';
+      if (!vis.call) return 'Banner hidden — calls are only spoken (if voice is on)';
+      if (!SAMPLE_CALLS.some((c) => sty[c.k])) return 'No kinds of call selected';
+    }
+    if (PREVIEW === 'stats' && !vis.stats) return 'Stats panel hidden in game';
+    if (PREVIEW === 'build' && !vis.build) return 'Item build hidden in game';
+    return null;
+  };
+  const showOff = () => {
+    const msg = offMsg();
+    offEl.textContent = msg || '';
+    offEl.classList.toggle('hidden', !msg);
+    document.body.classList.toggle('pv-is-off', !!msg);
+    return !!msg;
+  };
+  const stop = () => {
+    clearTimeout(loop); loop = null; step = 0; shownCall = null;
+    clearTimeout(fadeTimer); fadeTimer = null;
+    $('call').className = 'panel call hidden';
+    for (const g of document.querySelectorAll('.call.cascade')) g.remove();
+  };
   const apply = (sty) => {
     layout = Object.assign(base(), { style: sty });
     window.hj._h.layout(layout);
     lastBuildKey = '';
-    render(Object.assign({}, DEMO, { call: PREVIEW === 'call' ? null : DEMO.call }));
+    render(Object.assign({}, DEMO, { call: null }));
   };
-  // call preview: show each sample for callSeconds, cascade to the next, then let the last one fade
+  // call preview: show each enabled sample for callSeconds, cascade to the next, then let the last one fade
   const play = () => {
-    clearTimeout(loop);
+    stop();
+    if (showOff()) return;
     const sty = style();
+    const calls = SAMPLE_CALLS.filter((c) => sty[c.k]);
     const run = () => {
-      if (step < SAMPLE_CALLS.length) { renderCall(SAMPLE_CALLS[step]); step++; loop = setTimeout(run, sty.callSeconds * 1000); }
+      if (step < calls.length) { renderCall(calls[step]); step++; loop = setTimeout(run, sty.callSeconds * 1000); }
       else { renderCall(null); step = 0; loop = setTimeout(run, sty.callFade * 1000 + 1200); }
     };
-    step = 0; shownCall = null; clearTimeout(fadeTimer); fadeTimer = null;
-    $('call').className = 'panel call hidden';
     run();
   };
   window.addEventListener('message', (e) => {
     const m = e.data || {};
-    if (m.type === 'style') { apply(HJStyle.sanitize(m.style)); if (PREVIEW === 'call' && m.replay) play(); }
+    if (m.vis) vis = Object.assign(vis, m.vis);
+    if (m.type === 'style') {
+      apply(HJStyle.sanitize(m.style));
+      if (PREVIEW === 'call') { if (m.replay || showOff() || !loop) play(); } else showOff();
+    }
     if (m.type === 'play' && PREVIEW === 'call') play();
     if (m.type === 'icons') { Object.assign(icons, m.icons || {}); lastBuildKey = ''; render(Object.assign({}, DEMO, { call: null })); }
   });

@@ -3,9 +3,11 @@
  *  - first wave 0:30, then every 30s until 14:00; cannon on every 3rd wave (first at 1:30)
  *  - 14:00–30:00 every 25s; cannon every 2nd wave (13:30, 14:25, 15:15, …)
  *  - from 25:15 a cannon on every wave; from 30:00 a wave every 20s
- * Travel time from spawn to the lane meeting point is approximate.
+ * Travel time from spawn to the lane meeting point: side waves get a spawn-speed buff
+ * until 14:00 so they meet about when mid does; measured from game logs (first top/bot
+ * wave at the middle of the lane ~25s after spawning).
  */
-const TRAVEL = { MID: 22, TOP: 32, BOT: 32 };
+const TRAVEL = { MID: 19, TOP: 26, BOT: 26 };
 
 function schedule(until) {
   const waves = [];
@@ -31,4 +33,13 @@ function nextArrivals(now, lane, count) {
     .slice(0, count || 3);
 }
 
-module.exports = { schedule, nextArrivals, TRAVEL };
+// The cannon wave relevant right now in a lane: one already fighting there (met up to
+// `inLaneFor` seconds ago) or the next one, with seconds until it arrives (<= 0 = here).
+function cannonWave(now, lane, inLaneFor) {
+  const travel = TRAVEL[lane] || 30;
+  const w = schedule(now + 200).map((x) => ({ arrive: x.spawn + travel, cannon: x.cannon }))
+    .find((x) => x.cannon && x.arrive > now - (inLaneFor == null ? 12 : inLaneFor));
+  return w ? { arrive: w.arrive, in: w.arrive - now } : null;
+}
+
+module.exports = { schedule, nextArrivals, cannonWave, TRAVEL };

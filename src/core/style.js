@@ -89,7 +89,10 @@
   // One last-seen marker. Shared by the overlay and the settings preview so they always match.
   function drawMarker(ctx, g, W, st) {
     const fade = Math.max(0.3, 1 - g.age / st.markerFade);
-    const x = g.x * W, y = g.y * W, r = W * 0.045 * st.markerSize;
+    // A champion icon's ring is ~0.044 of the minimap wide. The marker ring always sits
+    // outside it, so when "hide from screen capture" is off and the minimap reader sees our
+    // marker, it never paints over the ring of an enemy standing on that spot.
+    const x = g.x * W, y = g.y * W, r = W * 0.058 * Math.max(1, st.markerSize);
     ctx.save();
     ctx.globalAlpha = fade * st.markerOpacity;
     ctx.strokeStyle = st.markerColor; ctx.fillStyle = st.markerColor;

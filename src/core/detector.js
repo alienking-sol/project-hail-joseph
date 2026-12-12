@@ -58,6 +58,25 @@
     return I[y1 * w + x1] - I[y0 * w + x1] - I[y1 * w + x0] + I[y0 * w + x0];
   }
 
+  // Of the ring points of a partly hidden icon that lie OUTSIDE every full enemy icon,
+  // enough must be red: a real ring peeking out, not portrait colours inside an icon.
+  function exposedArc(cls, n, c, covers, R) {
+    let exposed = 0, hit = 0;
+    for (let k = 0; k < 48; k++) {
+      const a = (2 * Math.PI * k) / 48;
+      const px = c.cx + R * Math.cos(a), py = c.cy + R * Math.sin(a);
+      if (covers.some((e) => (e.cx - px) ** 2 + (e.cy - py) ** 2 <= (R + 1.5) ** 2)) continue;
+      exposed++;
+      let red = false;
+      for (const r of [R - 1, R, R + 1]) {
+        const x = Math.round(c.cx + r * Math.cos(a)), y = Math.round(c.cy + r * Math.sin(a));
+        if (x >= 0 && y >= 0 && x < n && y < n && cls[y * n + x] === RED) { red = true; break; }
+      }
+      if (red) hit++;
+    }
+    return exposed >= 10 && hit >= 8 && hit / exposed >= 0.6;
+  }
+
   function findRings(cls, n, val, o, minScore, maxOut, nms) {
     const R = o.ringRadius, K = o.ringSamples;
     const offs = [];
@@ -230,8 +249,11 @@
       enemies: enemies.map(norm),
       // enemy icons partly hidden under another enemy icon (a stack): a weaker ring
       // close beside a full one. Used to keep stacked champions from turning into ghosts.
+      // The part of its ring that sticks out from under the covering icon must itself be red
+      // ring: red in a champion portrait (Garen's armour, Katarina's hair) doesn't count.
       enemyStacked: findRings(cls, n, RED, o, 0.3, 20, o.ringRadius * 0.5).filter((c) => !enemies.some((e) => (e.cx - c.cx) ** 2 + (e.cy - c.cy) ** 2 <= (o.ringRadius * 0.5) ** 2)
-        && enemies.some((e) => (e.cx - c.cx) ** 2 + (e.cy - c.cy) ** 2 <= (o.ringRadius * 1.6) ** 2)).map(norm),
+        && enemies.some((e) => (e.cx - c.cx) ** 2 + (e.cy - c.cy) ** 2 <= (o.ringRadius * 1.6) ** 2)
+        && exposedArc(cls, n, c, enemies, o.ringRadius)).map(norm),
       allies: allies.map(norm),
       enemyMinions: enemyMinions.map(norm),
       allyMinions: allyMinions.map(norm),

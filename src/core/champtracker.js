@@ -15,7 +15,8 @@ const BASE_REACH = 0.04;
 const SKIP_COST = 0.6;          // leaving a detection unassigned (false positive) costs this much
 const HOLD = 0.8;               // seconds a missed detection is still treated as visible (detector flicker)
 const STACK_RADIUS = 0.08;      // icons closer than this overlap on the minimap
-const STACK_MAX = 12;           // seconds a champion may be hidden under another icon
+const STACK_MAX = 8;            // seconds a champion may be hidden under another icon
+const CLAIM_MAX_AGE = 25;       // a partly hidden ring is only given to someone really seen this recently
 const FOUNTAIN = { ORDER: { x: 0.05, y: 0.95 }, CHAOS: { x: 0.95, y: 0.05 } };
 // Re-spotting a champion who was in the fog needs a clear icon match (measured on
 // Foster's games: correct matches have median cost 0.35; a partly covered icon
@@ -113,6 +114,7 @@ class ChampionTracker {
 
   // stackedRings: enemy rings partly hidden under another enemy icon (detector.enemyStacked)
   update(dets, now, allies, stackedRings) {
+    this.now = now;
     dets = dets.slice(0, 8);
     const pick = this.assign(dets, now);
     const matched = new Set();
@@ -131,7 +133,7 @@ class ChampionTracker {
         s.vx = s.vx * (1 - a) + ((d.x - s.x) / dt) * a;
         s.vy = s.vy * (1 - a) + ((d.y - s.y) / dt) * a;
       } else { s.vx = 0; s.vy = 0; }
-      s.x = d.x; s.y = d.y; s.lastSeen = now; s.lastMatched = now; s.visible = true; s.stacked = false; s.inFountain = false;
+      s.x = d.x; s.y = d.y; s.lastSeen = now; s.lastMatched = now; s.visible = true; s.stacked = false; s.inFountain = false; s.inferred = false;
       matched.add(j);
     });
     const cover = dets.concat(allies || []);
@@ -145,28 +147,36 @@ class ChampionTracker {
         s.lastSeen = now; s.visible = true;
         return;
       }
-      s.visible = false; s.stacked = false;                                         // gone into fog: marker stays here
+      s.visible = false; s.stacked = false; s.inferred = false;                     // gone into fog: marker stays here
     });
     // An icon peeking out from under another enemy icon is a champion we can't read.
     // Give it to the unseen champion who could most plausibly be there, so their old
     // "last seen" marker doesn't sit somewhere they clearly left.
     for (const p of stackedRings || []) {
       if (this.slots.some((s) => !s.dead && (s.visible || s.stacked) && !matched.has(this.slots.indexOf(s)) && Math.hypot(s.x - p.x, s.y - p.y) < 0.03)) continue;
+      // only someone we really saw recently and close enough to have walked there;
+      // reach is measured from their last real sighting, so guesses never chain
       let best = null, bestR = Infinity;
       this.slots.forEach((s, j) => {
-        if (matched.has(j) || s.dead || s.visible || s.stacked || s.lastSeen < 0) return;
-        const reach = BASE_REACH + MOVE_PER_SEC * Math.max(0, now - s.lastSeen) * 1.3;
+        if (matched.has(j) || s.dead || s.visible || s.stacked || s.lastMatched < 0) return;
+        const since = now - s.lastMatched;
+        if (since > CLAIM_MAX_AGE) return;
+        const reach = BASE_REACH + MOVE_PER_SEC * since * 1.3;
         const r = Math.hypot(s.x - p.x, s.y - p.y) / reach;
         if (r <= 1 && r < bestR) { best = s; bestR = r; }
       });
       if (!best) continue;
       best.x = p.x; best.y = p.y; best.vx = 0; best.vy = 0; best.lastSeen = now; best.visible = true;
-      best.stacked = true; best.stackStart = now; best.inFountain = false; best.pending = null;
+      best.stacked = true; best.stackStart = now; best.inFountain = false; best.pending = null; best.inferred = true;
     }
   }
 
   visible() {
-    return this.slots.filter((s) => s.visible && !s.dead).map((s) => ({ champ: s.champ, x: s.x, y: s.y, stacked: s.stacked }));
+    // stacked: hidden under another icon; inferred: identity guessed from a partly hidden ring.
+    // age: seconds since this champion's icon was actually read (0 for a real sighting).
+    const now = this.now || 0;
+    return this.slots.filter((s) => s.visible && !s.dead).map((s) => ({ champ: s.champ, x: s.x, y: s.y, stacked: s.stacked, inferred: !!s.inferred,
+      age: s.stacked ? Math.max(0, now - s.lastMatched) : 0 }));
   }
 
   ghosts(now, maxAge) {

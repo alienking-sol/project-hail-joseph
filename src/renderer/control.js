@@ -198,3 +198,10 @@ $('upd-check').addEventListener('click', () => hj.invoke('update:check').then(re
 $('upd-install').addEventListener('click', () => hj.invoke('update:install').then((r) => {
   if (r === 'in-game') { $('upd-sub').textContent = 'Finish your game first — it installs when you close GankAlert.'; }
 }));
+
+// The page layout never scrolls as a whole (only <main> does). If a focused control ever
+// scrolls an outer box, put it back so the window never shows half-empty.
+for (const el of [document.documentElement, document.body, document.querySelector('.shell')]) {
+  if (el) el.addEventListener('scroll', () => { if (el.scrollTop || el.scrollLeft) { el.scrollTop = 0; el.scrollLeft = 0; } }, { passive: true });
+}
+window.addEventListener('scroll', () => { if (window.scrollY || window.scrollX) window.scrollTo(0, 0); }, { passive: true });

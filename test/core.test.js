@@ -485,6 +485,69 @@ test('coach: an enemy item bought minutes ago is never announced late', () => {
   assert.ok(!late || late.kind !== 'item', late && late.text);
 });
 
+/* ---------- v0.21: game-5 fixes ---------- */
+const { cannonWave } = require('../src/core/waveclock');
+
+test('wave clock: at 5:00 the 4:30 cannon wave is already in top lane', () => {
+  const w = cannonWave(300, 'TOP', 12);
+  assert.ok(w.in <= 0, JSON.stringify(w));
+  assert.ok(cannonWave(280, 'TOP', 12).in > 4);     // at 4:40 it's still on its way
+});
+
+test('coach: cannon call says "in lane now" when you are standing in it', () => {
+  const st = stats.compute(game({ time: 300, gold: 1500 }));
+  const mm = { me: { x: 0.08, y: 0.4 }, waves: { TOP: { state: 'even', clash: 0.45 } }, visibleEnemies: [{ champ: 'Khazix', x: 0.8, y: 0.8 }], ghosts: [], allies: [] };
+  const coach = noOnce(new Coach(), 'matchup', 'firstclear'); coach.spikes = new Set(['L2', 'L3', 'L6', 'L11']);
+  coach.prevJgAge = 0;
+  const c = coach.evaluate(st, mm, 100);
+  assert.strictEqual(c.kind, 'cannon');
+  assert.match(c.text, /in lane now/);
+});
+
+test('detector: red in a single champion portrait is not a hidden stacked icon (Garen, 6:08)', () => {
+  const im = png('minimap_single_red.png');
+  const r = D.detect(im.data, { size: im.width });
+  assert.ok(!r.enemyStacked.some((p) => p.x < 0.3 && p.y < 0.4), JSON.stringify(r.enemyStacked));
+});
+
+test('tracker: a partly hidden ring is never given to someone last really seen long ago', () => {
+  const tr = new ChampionTracker(); tr.setRoster(['Khazix', 'Garen'], 'CHAOS');
+  const det = (champ, x, y) => ({ x, y, costs: { Khazix: champ === 'Khazix' ? 0.2 : 0.9, Garen: champ === 'Garen' ? 0.2 : 0.9 } });
+  for (let t = 0; t < 2; t += 0.2) tr.update([det('Khazix', 0.85, 0.85), det('Garen', 0.1, 0.25)], t);
+  for (let t = 2; t < 40; t += 0.5) tr.update([det('Garen', 0.1, 0.25)], t);
+  tr.update([det('Garen', 0.1, 0.25)], 40, [], [{ x: 0.12, y: 0.23 }]);
+  assert.ok(!tr.visible().some((v) => v.champ === 'Khazix'));
+});
+
+test('coach: a guessed (inferred) jungler position never triggers "near you"', () => {
+  const st = stats.compute(game({ time: 400 }));
+  const mm = { me: { x: 0.08, y: 0.3, src: 'icon' }, waves: {}, ghosts: [], allies: [], visibleEnemies: [{ champ: 'Khazix', x: 0.1, y: 0.28, stacked: true, inferred: true, age: 20 }] };
+  const c = noOnce(new Coach(), 'matchup', 'firstclear').evaluate(st, mm, 100);
+  assert.ok(!c || c.kind !== 'jungler', c && c.text);
+});
+
+test('coach: the camera box is never used as your position for jungler calls', () => {
+  const st = stats.compute(game({ time: 400 }));
+  const mm = { me: { x: 0.08, y: 0.3, src: 'camera' }, waves: {}, ghosts: [], allies: [], visibleEnemies: [{ champ: 'Khazix', x: 0.1, y: 0.28 }] };
+  const c = noOnce(new Coach(), 'matchup', 'firstclear').evaluate(st, mm, 100);
+  assert.ok(!c || c.kind !== 'jungler', c && c.text);
+});
+
+test('build panel does not flip back and forth; a new build shows after holding 30s', () => {
+  const { Engine } = require('../src/core/engine');
+  const dd = require('./fixtures/ddragon');
+  const e = new Engine({ coach: {}, style: {} }); e.dd = dd;
+  const E = (k, o) => Object.assign({ champ: k, champKey: k, items: [], itemGold: 3000, kills: 1, deaths: 1 }, o || {});
+  const A = { me: { champKey: 'Kayle', items: [] }, enemies: ['Darius', 'Khazix', 'Fizz', 'Kaisa', 'Nautilus'].map((k) => E(k)) };
+  const B = { me: { champKey: 'Kayle', items: [] }, enemies: ['Darius', 'Soraka', 'Aatrox', 'Kaisa', 'Nautilus'].map((k) => E(k)) };
+  const names = (b) => b.items.map((i) => i.name).join(',');
+  const a = names(e._build(A, 0));
+  assert.strictEqual(names(e._build(B, 10)), a);   // one different reading: keep showing A
+  assert.strictEqual(names(e._build(A, 20)), a);
+  e._build(B, 30); e._build(B, 40);
+  assert.notStrictEqual(names(e._build(B, 50)), a); // held for three checks: switch
+});
+
 /* ---------- v0.4: Piper voice ---------- */
 const os = require('os');
 const { PiperVoice, speakable } = require('../src/main/voice');
@@ -692,7 +755,7 @@ test('champ tracker: a single misread icon does not teleport a marker', () => {
   spot(t, [det(0.1, 0.1, 'Sett'), det(0.9, 0.9, 'Kalista')], 0);
   t.update([det(0.1, 0.1, 'Kalista', false), det(0.9, 0.9, 'Kalista')], 0.2);  // Sett's icon briefly looks a bit like Kalista
   const v = t.visible();
-  assert.deepStrictEqual(v.find((x) => x.champ === 'Sett'), { champ: 'Sett', x: 0.1, y: 0.1, stacked: false });
+  assert.deepStrictEqual(v.find((x) => x.champ === 'Sett'), { champ: 'Sett', x: 0.1, y: 0.1, stacked: false, inferred: false, age: 0 });
   assert.strictEqual(v.find((x) => x.champ === 'Kalista').x, 0.9);
 });
 

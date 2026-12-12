@@ -15,7 +15,7 @@
  * no Atakhan). Every threshold lives in CONFIG so it can be tuned.
  */
 const { zoneOf, relProgress, spotsFor, dist, OBJECTIVES } = require('./mapgeo');
-const { nextArrivals } = require('./waveclock');
+const { cannonWave } = require('./waveclock');
 const K = require('./champknowledge');
 const roles = require('./roles');
 const { teamfightCalls } = require('./teamfight');
@@ -77,29 +77,29 @@ class Coach {
     // the camera box is where you're looking, not where you are: calls about how far
     // you've pushed or what's around you need your actual icon
     const posSure = !!(myPos && myPos.src !== 'camera');
-    const zone = myPos ? zoneOf(myPos) : null;
+    const zone = posSure ? zoneOf(myPos) : null;     // where you are — never from the camera box
     const lane = zone && LANE_NAME[zone] ? zone : me.lane;
-    const prog = myPos && lane ? relProgress(lane, myPos, st.myTeam) : null;
+    const prog = posSure && lane ? relProgress(lane, myPos, st.myTeam) : null;
     const jg = st.enemyJungler;
     const jgTrack = jg && !jg.isDead && mm ? findTrack(mm, jg.champKey) : null;
     const jgAge = jgTrack ? jgTrack.age : null;           // 0 = visible now
     // grouped with your team (2+ allies close): jungler alerts are noise in a fight
-    const grouped = !!(myPos && mm && mm.allies && mm.allies.filter((a) => dist(a, myPos) < 0.15 && dist(a, myPos) > 0.01).length >= 2);
+    const grouped = !!(posSure && mm && mm.allies && mm.allies.filter((a) => dist(a, myPos) < 0.15 && dist(a, myPos) > 0.01).length >= 2);
     const inLane = zone === 'TOP' || zone === 'MID' || zone === 'BOT';
     const laning = laning0(st);
     const t = st.gameTime;
     const visible = (mm && mm.visibleEnemies) || [];
-    const fighting = !!(myPos && visible.some((e) => dist(e, myPos) < c.fightRadius));
+    const fighting = !!(posSure && visible.some((e) => !e.inferred && dist(e, myPos) < c.fightRadius));
     const once = (key) => !this.once.has(key);
     const enemies = st.enemies || [];
     const nameOf = (key) => (enemies.find((e) => e.champKey === key) || {}).champ || key;
 
-    const justSpotted = jgAge === 0 && (this.prevJgAge == null || this.prevJgAge >= 10);
+    const justSpotted = jgAge === 0 && !jgTrack.inferred && (this.prevJgAge == null || this.prevJgAge >= 10);
     this.prevJgAge = jg && !jg.isDead ? jgAge : null;
 
     // ---------- Survival ----------
     // 1. Enemy jungler near me (urgent) — once when she arrives, not on repeat while she stays
-    const jgNear = !!(jgTrack && myPos && jgAge <= c.junglerNearAge && dist(jgTrack, myPos) < c.junglerNearRadius);
+    const jgNear = !!(jgTrack && posSure && !jgTrack.inferred && jgAge <= c.junglerNearAge && dist(jgTrack, myPos) < c.junglerNearRadius);
     const arrived = jgNear && this.jgNearSince == null && now - this.jgAwaySince >= 12;
     if (jgNear) { if (this.jgNearSince == null) this.jgNearSince = now; }
     else if (this.jgNearSince != null) { this.jgNearSince = null; this.jgAwaySince = now; }
@@ -120,18 +120,18 @@ class Coach {
       }
     }
     // 3. Low HP with a threat close
-    if (me.hpPct < 0.35 && myPos && !fighting && !grouped) {
-      const close = visible.find((e) => dist(e, myPos) < 0.15);
+    if (me.hpPct < 0.35 && posSure && !fighting && !grouped) {
+      const close = visible.find((e) => !e.inferred && dist(e, myPos) < 0.15);
       if (close || (posSure && inLane && prog != null && prog > 0.5)) {
         add('lowhp', 74, close ? `Low HP with ${nameOf(close.champ)} close — recall window` : 'Low HP and pushed up — recall window', { level: 'warn' });
       }
     }
     // 4. First clear ending: the first gank window of the game (once)
-    if (laning && jg && !jg.isDead && t >= 170 && t <= 230 && once('firstclear') && inLane && jgAge !== 0 && ((jg.level || 0) >= 3 || t >= 190)) {
+    if (laning && jg && !jg.isDead && t >= 170 && t <= 230 && once('firstclear') && (inLane || (!posSure && !!me.lane)) && jgAge !== 0 && ((jg.level || 0) >= 3 || t >= 190)) {
       add('firstclear', 66, `${jg.champ}'s first clear ends about now — gank window, ward river`, { level: 'warn', onceKey: 'firstclear' });
     }
     // 5. Jungler just spotted far away → window to play (laning only)
-    if (justSpotted && laning && myPos && inLane && !grouped && dist(jgTrack, myPos) > c.spottedFarDist) {
+    if (justSpotted && laning && posSure && inLane && !grouped && dist(jgTrack, myPos) > c.spottedFarDist) {
       const z = zoneOf(jgTrack);
       const where = z === 'RIVER' ? `in ${sideOf(jgTrack).replace(' side', '')}-side river` : z === 'JUNGLE' ? `in the ${sideOf(jgTrack)} jungle` : ZONE_NAME[z] || sideOf(jgTrack);
       add('spotted', 70, `${jg.champ} spotted ${where} — ${LANE_NAME[lane]} is clear to push`, { level: 'go' });
@@ -204,7 +204,7 @@ class Coach {
       }
     }
     // the enemy jungler's ult, for laners (once)
-    if (jg && !jg.isDead && laning && inLane && (jg.level || 0) >= 6 && jg.level <= 7) {
+    if (jg && !jg.isDead && laning && (inLane || (!posSure && !!me.lane)) && (jg.level || 0) >= 6 && jg.level <= 7) {
       const jinfo = K.infoFor(jg.champKey);
       if (jinfo && jinfo.vs[6] && once('jgvs6')) add('respect', 60, jinfo.vs[6], { level: 'warn', onceKey: 'jgvs6' });
     }
@@ -252,8 +252,9 @@ class Coach {
     const ws = myWave ? myWave.state : 'unknown';
     if (laner) {
       const backGold = me.itemGold < 600 ? c.firstBackGold : c.backGold;
-      const next = nextArrivals(t, me.lane, 2);
-      const cannonSoon = next.find((w) => w.cannon && w.arrive - t <= 30);
+      // the cannon wave that's in lane now (met within the last 12s) or arriving within 30s
+      const cw = cannonWave(t, me.lane, 12);
+      const cannonSoon = cw && cw.in <= 30 ? cw : null;
       const oppTrack = opp && mm ? findTrack(mm, opp.champKey) : null;
       const enemyBase = st.myTeam === 'CHAOS' ? 'BLUE_BASE' : 'RED_BASE';
 
@@ -267,7 +268,7 @@ class Coach {
           const tag = 'L' + L;
           if (this.spikes.has(tag)) continue;
           const vsNote = (K.infoFor(opp.champKey) || { vs: {} }).vs[L];
-          if (opp.level >= L && me.level < L) { this.spikes.add(tag); add('spike', 72, vsNote ? `${opp.champ} hit ${L} first — ${vsNote.replace(/^.*? has ult — /, '')}` : `${opp.champ} hit ${L} first — all-in threat`, { level: 'warn' }); break; }
+          if (opp.level >= L && me.level < L) { this.spikes.add(tag); add('spike', 72, vsNote ? `${opp.champ} hit ${L} first — ${vsNote.replace(/^[^—]*— /, '').replace(/^it /, 'their ult ')}` : `${opp.champ} hit ${L} first — all-in threat`, { level: 'warn' }); break; }
           if (me.level >= L && opp.level < L) { this.spikes.add(tag); if ((L === 2 || (L === 6 && !K.NO_LEVEL6.has(me.champKey))) && !(spikeTable && spikeTable[L])) add('spike', 72, `You hit ${L} first — trade window`, { level: 'go' }); break; }
         }
       }
@@ -285,7 +286,8 @@ class Coach {
       }
       // cannon wave coming: the best wave to crash before a recall
       if (cannonSoon && me.gold >= backGold - 200 && ws !== 'crashed-on-us') {
-        add('cannon', 55, 'Cannon wave next — crash it for a clean recall', { level: 'info' });
+        add('cannon', 55, cannonSoon.in <= 4 ? 'Cannon wave is in lane now — crashing it sets up a clean recall'
+          : `Cannon wave arrives in about ${Math.round(cannonSoon.in / 5) * 5 || 5}s — crashing it sets up a clean recall`, { level: 'info' });
       }
       // lane state
       if (opp && t > 180) {
@@ -349,7 +351,9 @@ class Coach {
 
 function findTrack(mm, champKey) {
   const v = mm.visibleEnemies.find((e) => e.champ === champKey);
-  if (v) return { x: v.x, y: v.y, age: 0 };
+  // a champion hidden under another icon (or guessed from a partly hidden ring) isn't a
+  // fresh sighting: its age is the time since its icon was actually read
+  if (v) return { x: v.x, y: v.y, age: v.stacked || v.inferred ? (v.age || 0) : 0, inferred: !!v.inferred };
   const g = mm.ghosts.find((e) => e.champ === champKey);
   return g ? { x: g.x, y: g.y, age: g.age } : null;
 }

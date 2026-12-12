@@ -192,10 +192,21 @@ function buildFor(me, enemies, champData, itemJson) {
     picks.push({ id: it.id, name: it.name, reason, owned: owned.has(it.id) });
   };
 
-  // boots
+  // items you've already finished stay on the panel, first, in the order you bought them
+  for (const it of me.items || []) {
+    const d = idx.byId.get(it.itemID);
+    if (d && d.gold && d.gold.total >= 2200 && !(d.into && d.into.length) && !(d.tags || []).includes('Boots')) {
+      const id = Number(it.itemID);
+      if (!picks.some((p) => p.id === id)) picks.push({ id, name: d.name, reason: 'bought', owned: true });
+    }
+  }
+
+  // boots: the pair you bought, otherwise the pair this comp calls for
   let boots = BOOTS[cls], bootsWhy = 'boots';
   if (comp.ccLevel === 'High' || comp.apPct >= 60) { boots = "Mercury's Treads"; bootsWhy = comp.apPct >= 60 ? `vs ${comp.apPct}% AP` : `vs ${comp.cc} CC champs`; }
   else if (comp.adPct >= 60 && comp.autos >= 2 && cls !== 'MAGE') { boots = 'Plated Steelcaps'; bootsWhy = `vs ${comp.autos} auto-attackers`; }
+  const myBoots = (me.items || []).map((i) => idx.byId.get(i.itemID)).find((d) => d && (d.tags || []).includes('Boots') && d.gold && d.gold.total >= 900);
+  if (myBoots) { boots = myBoots.name; bootsWhy = 'bought'; }
 
   // situational needs, strongest first (only real ones)
   const N = needs(comp, cls);

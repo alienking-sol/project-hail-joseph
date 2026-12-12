@@ -16,11 +16,22 @@
   };
   const CALL_KEYS = ['callSeconds', 'callFade', 'callCascade'];
   const previews = () => ['pv-call', 'pv-stats', 'pv-build'].map((id) => $(id)).filter(Boolean);
-  const push = (replay) => { for (const f of previews()) if (f.contentWindow) f.contentWindow.postMessage({ type: 'style', style: st, replay: replay && f.id === 'pv-call' }, '*'); draw(); };
+  // which parts are switched on (these switches live in control.js; read them from the page)
+  let vis = { calls: true, call: true, stats: true, build: true, ghosts: true };
+  const readVis = () => {
+    const on = (id, d) => ($(id) ? $(id).checked : d);
+    vis = { calls: on('calls', true), call: on('v-call', true), stats: on('v-stats', true), build: on('v-build', true), ghosts: on('ghosts', true) };
+  };
+  const push = (replay) => {
+    for (const f of previews()) if (f.contentWindow) f.contentWindow.postMessage({ type: 'style', style: st, vis, replay: replay && f.id === 'pv-call' }, '*');
+    draw();
+  };
 
   async function load() {
     const r = await hj.invoke('settings:get');
     st = S.sanitize(r.settings.style);
+    const s0 = r.settings, v0 = s0.visible || {};
+    vis = { calls: s0.callsEnabled !== false, call: v0.call !== false, stats: v0.stats !== false, build: v0.build !== false, ghosts: s0.showGhosts !== false };
     render();
     for (const f of previews()) f.addEventListener('load', () => push(f.id === 'pv-call'));
     const art = await hj.invoke('icons:items', [3115, 3006, 3157, 4633, 3165, 3089]).catch(() => ({}));
@@ -80,14 +91,22 @@
     ctx.clearRect(0, 0, W, W);
     if (map.complete && map.naturalWidth) ctx.drawImage(map, 0, 0, W, W);
     else { ctx.fillStyle = '#1A2130'; ctx.fillRect(0, 0, W, W); }
-    if ($('ghosts') && !$('ghosts').checked) ctx.globalAlpha = 0.25;
-    for (const g of SAMPLES) S.drawMarker(ctx, g, W, st);
-    ctx.globalAlpha = 1;
+    if (vis.ghosts) for (const g of SAMPLES) S.drawMarker(ctx, g, W, st);
     ctx.strokeStyle = st.spotColor; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0.64 * W, 0.67 * W, 0.035 * W, 0, Math.PI * 2); ctx.stroke();
+    if (!vis.ghosts) {
+      const label = 'Last-seen markers are off';
+      ctx.font = '600 15px "Segoe UI Variable", "Segoe UI", sans-serif';
+      const tw = ctx.measureText(label).width;
+      ctx.fillStyle = 'rgba(17,22,31,0.92)'; ctx.strokeStyle = '#2B3445'; ctx.lineWidth = 1;
+      const x = (W - tw) / 2 - 14, y = W - 46;
+      ctx.beginPath(); ctx.roundRect(x, y, tw + 28, 30, 15); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#EDF1F7'; ctx.fillText(label, x + 14, y + 20);
+    }
   }
 
   $('pv-replay').onclick = () => { const f = $('pv-call'); if (f && f.contentWindow) f.contentWindow.postMessage({ type: 'play' }, '*'); };
-  $('ghosts') && $('ghosts').addEventListener('change', draw);
+  // switching a part on or off updates its preview straight away
+  for (const id of ['calls', 'v-call', 'v-stats', 'v-build', 'ghosts']) if ($(id)) $(id).addEventListener('change', () => { readVis(); push(id === 'calls' || id === 'v-call'); });
   $('st-reset').onclick = () => { st = Object.assign({}, S.DEFAULT_STYLE); render(); push(true); hj.invoke('settings:set', { style: Object.assign({}, S.DEFAULT_STYLE) }); };
   load();
 })();
