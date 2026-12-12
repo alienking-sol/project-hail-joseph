@@ -332,3 +332,6 @@ img.item, .ph.item, .item.empty { width: 26px; height: 26px; border-radius: 6px;
 .mini-panel b { font: 650 22px/1.1 var(--display); }
 #color-msg.bad { color: var(--loss); }
 @media (max-width: 1100px) { .appear { grid-template-columns: 1fr; } }
+
+.hidden { display: none !important; }
+.upd-actions { display: flex; gap: 8px; }

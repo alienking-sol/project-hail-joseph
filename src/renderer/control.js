@@ -1,3 +1,4 @@
+let lastUpd = null;
 const $ = (id) => document.getElementById(id);
 const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -94,7 +95,7 @@ hj.on('state', (s) => {
   const st = $('status');
   st.className = 'status' + (s.inGame ? ' on' : s.testMode ? ' test' : '');
   $('status-text').textContent = s.inGame ? 'In game' : s.testMode ? 'Testing a recording' : 'Waiting for a game';
-  $('version').textContent = s.version ? 'Version ' + s.version : '';
+  if (!lastUpd || lastUpd.state !== 'ready') $('version').textContent = s.version ? 'Version ' + s.version : '';
 
   const call = $('call');
   if (s.call) {
@@ -169,3 +170,31 @@ function label(c, text, col) {
   pctx.beginPath(); pctx.roundRect(x, y, tw + 10, 19, 5); pctx.fill();
   pctx.fillStyle = col; pctx.fillText(text, x + 5, y + 14);
 }
+
+/* ---- automatic updates ---- */
+function renderUpdate(u) {
+  if (!u) return;
+  lastUpd = u;
+  const t = $('upd-title'), sub = $('upd-sub'), inst = $('upd-install'), chk = $('upd-check');
+  inst.classList.toggle('hidden', u.state !== 'ready');
+  chk.classList.toggle('hidden', u.state === 'ready' || u.state === 'dev');
+  const v = 'Version ' + u.version;
+  const text = {
+    dev: [v, 'Updates are off when running from source.'],
+    idle: [v, 'Checks GitHub for new versions while you\'re not in a game.'],
+    checking: ['Checking for updates…', v],
+    current: ['Up to date', `${v} is the latest.`],
+    downloading: [`Downloading ${u.next || 'update'}… ${u.percent || 0}%`, 'It installs when you close GankAlert.'],
+    ready: [`Version ${u.next} is ready`, 'It installs when you close GankAlert, or restart now.'],
+    error: ['Couldn\'t check for updates', (u.message || '') + ' — it tries again every 30 minutes.'],
+  }[u.state] || [v, ''];
+  t.textContent = text[0]; sub.textContent = text[1];
+  const foot = $('version');
+  if (foot) foot.textContent = u.state === 'ready' ? `Update ${u.next} ready` : v;
+}
+hj.on('update:status', renderUpdate);
+hj.invoke('update:status').then(renderUpdate).catch(() => {});
+$('upd-check').addEventListener('click', () => hj.invoke('update:check').then(renderUpdate));
+$('upd-install').addEventListener('click', () => hj.invoke('update:install').then((r) => {
+  if (r === 'in-game') { $('upd-sub').textContent = 'Finish your game first — it installs when you close GankAlert.'; }
+}));

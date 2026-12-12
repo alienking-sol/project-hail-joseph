@@ -1,3 +1,5 @@
+const { setupUpdater } = require('./updater');
+let updater = null;
 const { app, BrowserWindow, ipcMain, screen, desktopCapturer, session, globalShortcut, dialog } = require('electron');
 const path = require('path');
 const { Settings, defaultMinimap } = require('./settings');
@@ -258,6 +260,13 @@ app.whenReady().then(() => {
   wireIpc();
   wireShortcuts();
   wireLiveClient();
+  updater = setupUpdater({
+    inGame: () => !!(live && live.inGame),
+    send: (s) => { if (control && !control.isDestroyed()) control.webContents.send('update:status', s); },
+  });
+  ipcMain.handle('update:status', () => updater.status());
+  ipcMain.handle('update:check', () => { updater.check(); return updater.status(); });
+  ipcMain.handle('update:install', () => updater.install());
   setInterval(tick, 250);
 
   // Dev hooks: HJ_TEST_VIDEO=<file> starts test mode on launch;

@@ -1,7 +1,7 @@
 {
   "name": "gankalert",
   "productName": "GankAlert",
-  "version": "0.18.0",
+  "version": "0.19.0",
   "description": "GankAlert: League of Legends live coach. Jungler tracking, last-seen markers, wave and recall calls, stats, item builds, match history.",
   "main": "src/main/main.js",
   "author": "Foster",
@@ -52,6 +52,17 @@
           "**/*"
         ]
       }
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "alienking-sol",
+        "repo": "project-hail-joseph",
+        "releaseType": "release"
+      }
     ]
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }
