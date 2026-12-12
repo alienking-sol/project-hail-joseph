@@ -116,22 +116,37 @@
           <div class="group">
             <label class="row"><span><b>Coaching calls</b><small>Calls point out windows the game data shows and leave the decision to you</small></span><input type="checkbox" class="switch" id="calls"></label>
             <label class="row"><span><b>Show the call banner</b><small>Off: calls are only spoken (if voice is on)</small></span><input type="checkbox" class="switch" id="v-call"></label>
-            <div class="row static"><span><b>What to call</b></span><span class="chips">
-              <label class="chip"><input type="checkbox" data-k="kJungle"><span>Jungler</span></label>
-              <label class="chip"><input type="checkbox" data-k="kLaning"><span>Laning &amp; recalls</span></label>
-              <label class="chip"><input type="checkbox" data-k="kObjectives"><span>Objectives</span></label>
-              <label class="chip"><input type="checkbox" data-k="kFights"><span>Teamfights</span></label>
-            </span></div>
+
             <label class="row"><span><b>Most calls per 5 minutes</b><small>Urgent jungler warnings always get through</small></span><span class="range"><input type="range" data-k="callBudget" min="3" max="8" step="1"><output></output></span></label>
             <label class="row"><span><b>On screen for</b></span><span class="range"><input type="range" data-k="callSeconds" min="3" max="12" step="1"><output></output></span></label>
             <label class="row"><span><b>Fade-out</b></span><span class="range"><input type="range" data-k="callFade" min="0" max="5" step="0.2"><output></output></span></label>
             <label class="row"><span><b>Cascade</b><small>The replaced call slides down as the new one appears</small></span><input type="checkbox" class="switch" data-k="callCascade"></label>
             <label class="row"><span><b>Banner size</b></span><span class="range"><input type="range" data-k="callScale" min="0.75" max="1.6" step="0.05"><output></output></span></label>
           </div>
+          <h3 class="h3">What to call</h3>
+          <p class="h3-note">Switch off any kind you don’t want. Preview shows an example of each kind in the banner on the right.</p>
+          <div class="group kinds">
+            <div class="row static kind" data-kind="kJungle">
+              <span><b>Jungler</b><small>Where the enemy jungler is: near you, spotted far away, unseen while you’re pushed up, gank windows</small><span class="eg">“Kha'Zix near you”</span></span>
+              <span class="kind-actions"><button class="btn ghost sm" data-play="kJungle" aria-label="Preview an example call">Preview</button><input type="checkbox" class="switch" data-k="kJungle" aria-label="Jungler calls"></span>
+            </div>
+            <div class="row static kind" data-kind="kLaning">
+              <span><b>Laning and recalls</b><small>Recall windows, cannon waves, freezes, level-ups and item spikes in your lane</small><span class="eg">“Wave crashed — recall window (1,350g)”</span></span>
+              <span class="kind-actions"><button class="btn ghost sm" data-play="kLaning" aria-label="Preview an example call">Preview</button><input type="checkbox" class="switch" data-k="kLaning" aria-label="Laning and recalls calls"></span>
+            </div>
+            <div class="row static kind" data-kind="kObjectives">
+              <span><b>Objectives</b><small>A minute before Dragon, Voidgrubs, Herald and Baron spawn</small><span class="eg">“Voidgrubs in 1:10 — slow push now for lane priority”</span></span>
+              <span class="kind-actions"><button class="btn ghost sm" data-play="kObjectives" aria-label="Preview an example call">Preview</button><input type="checkbox" class="switch" data-k="kObjectives" aria-label="Objectives calls"></span>
+            </div>
+            <div class="row static kind" data-kind="kFights">
+              <span><b>Teamfights</b><small>Numbers, gold and missing threats when a fight is forming; Baron, Elder and aces</small><span class="eg">“Fight forming: 5v4 — numbers advantage”</span></span>
+              <span class="kind-actions"><button class="btn ghost sm" data-play="kFights" aria-label="Preview an example call">Preview</button><input type="checkbox" class="switch" data-k="kFights" aria-label="Teamfights calls"></span>
+            </div>
+          </div>
         </div>
         <div class="ov-prev">
           <iframe class="pv" id="pv-call" src="overlay.html?preview=call" title="Call banner preview"></iframe>
-          <div class="pv-foot"><span>Live preview — loops a sample of each kind of call you have on</span><button class="btn ghost" id="pv-replay">Replay</button></div>
+          <div class="pv-foot"><span id="pv-cap">Example call</span><button class="btn ghost" id="pv-replay">Play all with timing</button></div>
         </div>
       </section>
 

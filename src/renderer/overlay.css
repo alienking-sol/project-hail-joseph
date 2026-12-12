@@ -58,4 +58,4 @@ body.preview.preview-call .panel.call { top: 28% !important; }
 body.preview:not(.preview-call) .panel.call, body.preview:not(.preview-stats) #stats, body.preview:not(.preview-build) #build { display: none !important; }
 #pv-off { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 3; padding: 6px 12px; border-radius: 999px;
   background: rgba(17,22,31,0.92); border: 1px solid #2B3445; color: #EDF1F7; font: 600 12.5px "Segoe UI Variable", "Segoe UI", sans-serif; white-space: nowrap; }
-body.preview.pv-is-off .panel { opacity: 0.22 !important; filter: grayscale(0.6); }
+body.preview.pv-is-off .panel, body.preview.pv-kind-off .panel.call { opacity: 0.3 !important; filter: grayscale(1); transition: none; }

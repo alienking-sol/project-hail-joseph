@@ -25,7 +25,7 @@ function laneTarget(ctx, lane) {
   const role = LANE_ROLE[lane];
   const e = (st.enemies || []).find((x) => x.role === role && !x.isDead);
   if (!e) return null;
-  const v = (mm.visibleEnemies || []).find((x) => x.champ === e.champKey);
+  const v = (mm.visibleEnemies || []).find((x) => x.champ === e.champKey && !x.inferred && !(x.age > 2));
   if (!v) return null;
   const prog = relProgress(lane, v, st.myTeam);
   const wave = mm.waves && mm.waves[lane];
@@ -39,7 +39,7 @@ function laneTarget(ctx, lane) {
 // Enemy jungler seen recently and far from a point (so a play there is safer)
 function jgFarFrom(ctx, p, maxAge, minDist) {
   const t = ctx.jgTrack;
-  return !!(t && t.age <= maxAge && dist(t, p) >= minDist);
+  return !!(t && !t.inferred && t.age <= maxAge && dist(t, p) >= minDist);
 }
 
 function jungleCalls(ctx) {
@@ -60,7 +60,7 @@ function jungleCalls(ctx) {
     }
   }
   // objective window: their jungler just shown far from an objective that's up and close to you
-  if (jg && !jg.isDead && ctx.jgTrack && ctx.jgTrack.age <= 3) {
+  if (jg && !jg.isDead && ctx.jgTrack && !ctx.jgTrack.inferred && ctx.jgTrack.age <= 3) {
     for (const key of ['dragon', 'grubs', 'herald', 'baron']) {
       const o = (st.objectives || {})[key];
       if (!o || !o.alive) continue;

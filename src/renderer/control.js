@@ -136,7 +136,7 @@ hj.on('state', (s) => {
     const w = m.waves || {};
     const wave = (l) => (w[l] ? `${w[l].state === 'unknown' ? 'unclear' : w[l].state.replace(/-/g, ' ')} (${w[l].allyCount} vs ${w[l].enemyCount})` : '–');
     $('readout').innerHTML = `<dt>Enemies on map</dt><dd>${m.visibleEnemies.length} visible, ${m.ghosts.length} last seen</dd>
-      <dt>You</dt><dd>${m.me ? (m.me.src === 'icon' ? 'found by your icon' : 'following your camera') : 'not found'}</dd>
+      <dt>You</dt><dd>${m.me ? 'found by your icon' : 'your icon isn’t readable right now (calls that need your position wait)'}</dd>
       <dt>Top wave</dt><dd>${wave('TOP')}</dd><dt>Mid wave</dt><dd>${wave('MID')}</dd><dt>Bot wave</dt><dd>${wave('BOT')}</dd>`;
   }
 });

@@ -230,12 +230,12 @@ const DEMO = {
 if (PREVIEW) {
   document.body.classList.add('preview', 'preview-' + PREVIEW);
   const offEl = document.createElement('div'); offEl.id = 'pv-off'; offEl.className = 'hidden'; document.body.appendChild(offEl);
-  // one sample per kind of call, so switching a kind off removes it from the loop
+  // one example per kind of call (same text as the settings page shows)
   const SAMPLE_CALLS = [
     { k: 'kJungle', kind: 'jungler', text: 'Kha\'Zix near you', level: 'danger' },
     { k: 'kLaning', kind: 'back', text: 'Wave crashed — recall window (1,350g)', level: 'go' },
     { k: 'kObjectives', kind: 'objective', text: 'Voidgrubs in 1:10 — slow push now for lane priority', level: 'info' },
-    { k: 'kFights', kind: 'fight', text: 'Fight forming: 5v4, 30s before they\'re back — numbers advantage', level: 'go' },
+    { k: 'kFights', kind: 'fight', text: 'Fight forming: 5v4 — numbers advantage', level: 'go' },
   ];
   let loop = null, step = 0, vis = { calls: true, call: true, stats: true, build: true };
   const base = () => ({ panels: {}, minimap: { x: -9999, y: 0, size: 10 }, visible: {}, edit: false, showGhosts: true });
@@ -244,7 +244,7 @@ if (PREVIEW) {
     if (PREVIEW === 'call') {
       if (!vis.calls) return 'Coaching calls are off';
       if (!vis.call) return 'Banner hidden — calls are only spoken (if voice is on)';
-      if (!SAMPLE_CALLS.some((c) => sty[c.k])) return 'No kinds of call selected';
+      if (!SAMPLE_CALLS.some((c) => sty[c.k])) return 'Every kind of call is switched off';
     }
     if (PREVIEW === 'stats' && !vis.stats) return 'Stats panel hidden in game';
     if (PREVIEW === 'build' && !vis.build) return 'Item build hidden in game';
@@ -269,28 +269,45 @@ if (PREVIEW) {
     lastBuildKey = '';
     render(Object.assign({}, DEMO, { call: null }));
   };
-  // call preview: show each enabled sample for callSeconds, cascade to the next, then let the last one fade
+  // "Play all": every kind you have on, with your timing (on-screen time, cascade, fade)
   const play = () => {
     stop();
+    document.body.classList.remove('pv-kind-off');
     if (showOff()) return;
     const sty = style();
     const calls = SAMPLE_CALLS.filter((c) => sty[c.k]);
     const run = () => {
       if (step < calls.length) { renderCall(calls[step]); step++; loop = setTimeout(run, sty.callSeconds * 1000); }
-      else { renderCall(null); step = 0; loop = setTimeout(run, sty.callFade * 1000 + 1200); }
+      else { renderCall(null); step = 0; loop = null; tell('done'); }
     };
+    tell('playing');
     run();
   };
+  // one kind, held on screen (no fade). If that kind is switched off it's shown greyed out.
+  let shownKind = null;
+  const show = (k) => {
+    stop();
+    shownKind = k;
+    const c = SAMPLE_CALLS.find((x) => x.k === k) || SAMPLE_CALLS[0];
+    const kindOff = !style()[c.k];
+    const off = showOff();
+    document.body.classList.toggle('pv-kind-off', kindOff && !off);
+    if (kindOff && !off) { offEl.textContent = 'Off — you won’t get calls like this'; offEl.classList.remove('hidden'); }
+    renderCall(Object.assign({}, c));
+    tell('showing', c.k);
+  };
+  const tell = (what, k) => { try { parent.postMessage({ type: 'pv-call', what, k }, '*'); } catch (e) { /* not embedded */ } };
   window.addEventListener('message', (e) => {
     const m = e.data || {};
     if (m.vis) vis = Object.assign(vis, m.vis);
     if (m.type === 'style') {
       apply(HJStyle.sanitize(m.style));
-      if (PREVIEW === 'call') { if (m.replay || showOff() || !loop) play(); } else showOff();
+      if (PREVIEW === 'call') { if (m.replay) play(); else show(shownKind || 'kJungle'); } else showOff();
     }
     if (m.type === 'play' && PREVIEW === 'call') play();
+    if (m.type === 'show' && PREVIEW === 'call') show(m.k);
     if (m.type === 'icons') { Object.assign(icons, m.icons || {}); lastBuildKey = ''; render(Object.assign({}, DEMO, { call: null })); }
   });
   apply(HJStyle.DEFAULT_STYLE);
-  if (PREVIEW === 'call') play();
+  if (PREVIEW === 'call') show('kJungle');
 }

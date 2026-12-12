@@ -72,7 +72,7 @@ class Engine {
     const st = this.st;
     if (!st || st.gameTime < 90 || st.gameTime > 480) return;
     const meDet = det.allies.find((a) => a.champ && a.champ === st.me.champKey);
-    const p = meDet || det.camera;
+    const p = meDet;                 // your icon only — the camera box is wherever you're looking
     if (!p) return;
     const z = zoneOf(p);
     const c = this.laneVotes || (this.laneVotes = {});
@@ -146,10 +146,10 @@ class Engine {
       const meDet = st && det.allies.find((a) => a.champ && a.champ === st.me.champKey);
       if (meDet) this.lastMe = { x: meDet.x, y: meDet.y, t: now };
       mm = {
-        // your icon if we can read it (held for 3s through flicker); the camera box is only a rough fallback
+        // your position = your own icon on the minimap (held 3s through flicker). The camera box
+        // is never used as your position: if your icon can't be read, position-based calls wait.
         me: meDet ? { x: meDet.x, y: meDet.y, src: 'icon' }
-          : this.lastMe && now - this.lastMe.t < 3 ? { x: this.lastMe.x, y: this.lastMe.y, src: 'icon' }
-            : det.camera ? { x: det.camera.x, y: det.camera.y, src: 'camera' } : null,
+          : this.lastMe && now - this.lastMe.t < 3 ? { x: this.lastMe.x, y: this.lastMe.y, src: 'icon' } : null,
         waves: this.waves || waveStates(det, myTeam),
         visibleEnemies: (this.useChamps() ? this.champs : this.tracker).visible(),
         allies: det.allies || [],

@@ -360,3 +360,13 @@ img.item, .ph.item, .item.empty { width: 26px; height: 26px; border-radius: 6px;
 .row:has(.chips) > span:first-child { white-space: nowrap; }
 .chips .chip span { padding: 5px 10px; }
 .range output { min-width: 64px; text-align: right; white-space: nowrap; }
+
+/* What to call: one row per kind, with an example and a Preview button */
+.h3 { font-size: 14px; font-weight: 650; margin: 22px 0 4px; }
+.h3-note { color: var(--muted); font-size: 12.5px; margin: 0 0 10px; }
+.kind .eg { display: block; margin-top: 6px; color: var(--faint); font-size: 12px; font-style: italic; }
+.kind-actions { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
+.btn.sm { padding: 5px 12px; font-size: 12.5px; }
+.kind { transition: background .15s; }
+.kind.showing { background: rgba(242,182,90,0.07); box-shadow: inset 3px 0 0 var(--amber); }
+.kind:has(input[data-k]:not(:checked)) > span:first-child { opacity: 0.55; }

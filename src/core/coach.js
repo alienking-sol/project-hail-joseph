@@ -111,7 +111,7 @@ class Coach {
     if (!laning && posSure && (zone === 'TOP' || zone === 'BOT') && prog != null && prog > 0.55 && !grouped && mm) {
       const alive = enemies.filter((e) => !e.isDead);
       const missing = alive.filter((e) => {
-        if (visible.some((v) => v.champ === e.champKey)) return false;
+        if (visible.some((v) => v.champ === e.champKey && !v.inferred)) return false;
         const g = (mm.ghosts || []).find((x) => x.champ === e.champKey);
         return !g || g.age >= c.missingAge;
       });

@@ -33,7 +33,7 @@
     const s0 = r.settings, v0 = s0.visible || {};
     vis = { calls: s0.callsEnabled !== false, call: v0.call !== false, stats: v0.stats !== false, build: v0.build !== false, ghosts: s0.showGhosts !== false };
     render();
-    for (const f of previews()) f.addEventListener('load', () => push(f.id === 'pv-call'));
+    for (const f of previews()) f.addEventListener('load', () => push(false));
     const art = await hj.invoke('icons:items', [3115, 3006, 3157, 4633, 3165, 3089]).catch(() => ({}));
     const b = $('pv-build');
     const send = () => b.contentWindow && b.contentWindow.postMessage({ type: 'icons', icons: art }, '*');
@@ -104,9 +104,24 @@
     }
   }
 
-  $('pv-replay').onclick = () => { const f = $('pv-call'); if (f && f.contentWindow) f.contentWindow.postMessage({ type: 'play' }, '*'); };
+  // "What to call": Preview shows that kind's example; switching a kind shows it on/greyed out
+  const KIND_NAME = { kJungle: 'Jungler', kLaning: 'Laning and recalls', kObjectives: 'Objectives', kFights: 'Teamfights' };
+  const callFrame = () => $('pv-call') && $('pv-call').contentWindow;
+  const showKind = (k) => { const f = callFrame(); if (f) f.postMessage({ type: 'show', k }, '*'); };
+  for (const b of document.querySelectorAll('[data-play]')) b.onclick = () => showKind(b.dataset.play);
+  for (const el of document.querySelectorAll('.kind input[data-k]')) el.addEventListener('change', () => setTimeout(() => showKind(el.dataset.k), 0));
+  $('pv-replay').onclick = () => { const f = callFrame(); if (f) f.postMessage({ type: 'play' }, '*'); };
+  // caption under the preview + highlight the row being shown
+  window.addEventListener('message', (e) => {
+    const m = e.data || {};
+    if (m.type !== 'pv-call') return;
+    for (const r of document.querySelectorAll('.kind')) r.classList.toggle('showing', m.what === 'showing' && r.dataset.kind === m.k);
+    $('pv-cap').textContent = m.what === 'playing' ? 'Playing every kind you have on, with your timing'
+      : m.what === 'done' ? 'Done — pick a kind to preview, or play all again'
+        : `Example: ${KIND_NAME[m.k] || ''} call${st[m.k] ? '' : ' (switched off)'}`;
+  });
   // switching a part on or off updates its preview straight away
-  for (const id of ['calls', 'v-call', 'v-stats', 'v-build', 'ghosts']) if ($(id)) $(id).addEventListener('change', () => { readVis(); push(id === 'calls' || id === 'v-call'); });
+  for (const id of ['calls', 'v-call', 'v-stats', 'v-build', 'ghosts']) if ($(id)) $(id).addEventListener('change', () => { readVis(); push(false); });
   $('st-reset').onclick = () => { st = Object.assign({}, S.DEFAULT_STYLE); render(); push(true); hj.invoke('settings:set', { style: Object.assign({}, S.DEFAULT_STYLE) }); };
   load();
 })();

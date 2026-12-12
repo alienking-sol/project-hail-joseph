@@ -32,7 +32,7 @@ function teamfightCalls(ctx) {
   const enemies = st.enemies || [], allies = st.allies || [];
   const eAlive = enemies.filter((e) => !e.isDead), aAlive = allies.filter((a) => !a.isDead);
   const visible = (mm && mm.visibleEnemies) || [];
-  const shown = (e) => visible.some((v) => v.champ === e.champKey);
+  const shown = (e) => visible.some((v) => v.champ === e.champKey && !v.inferred);   // a guessed position doesn't count
   const fed = fedEnemy(enemies);
 
   // ---- a fight is forming ----
