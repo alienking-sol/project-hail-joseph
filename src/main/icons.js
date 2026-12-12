@@ -8,6 +8,10 @@ const fs = require('fs');
 const path = require('path');
 
 const CDN = 'https://ddragon.leagueoflegends.com';
+// CommunityDragon mirrors the game's own files, including the minimap ("circle") icon of
+// every skin: game/assets/characters/<champ>/hud/<champ>_circle_<skin>.png, plus form
+// variants such as kayle_circle_0_lvl11.png (Kayle after ascending at 11).
+const CDRAGON = 'https://raw.communitydragon.org';
 
 function fetchBuf(url) {
   return new Promise((resolve, reject) => {
@@ -62,8 +66,56 @@ class Icons {
   champIcon(key) { return key ? this._dataUrl(`champion/${key}.png`, `${CDN}/cdn/{ver}/img/champion/${key}.png`) : null; }
   itemIcon(id) { return this._dataUrl(`item/${id}.png`, `${CDN}/cdn/{ver}/img/item/${id}.png`); }
 
+  // CommunityDragon files are cached next to the Data Dragon files of the same patch
+  async _cd(rel, url) { return this._cached(path.join('cdragon', rel), url); }
+  async _cdJson(rel, url) { try { const b = await this._cd(rel, url); return b ? JSON.parse(b.toString()) : null; } catch (e) { return null; } }
+
+  // The skin number whose minimap icon this skin uses (a chroma uses its parent skin's icon)
+  async _skinParent(champKey, skinNum) {
+    const cd = (await this.champData())[champKey];
+    const id = cd && Number(cd.key);
+    if (!id || !skinNum) return skinNum || 0;
+    const j = await this._cdJson(`champions/${id}.json`, `${CDRAGON}/latest/plugins/rcp-be-lol-game-data/global/default/v1/champions/${id}.json`);
+    const full = id * 1000 + skinNum;
+    for (const sk of (j && j.skins) || []) {
+      if (sk.id === full) return skinNum;
+      if ((sk.chromas || []).some((c) => c.id === full)) return sk.id % 1000;
+    }
+    return skinNum;
+  }
+
+  // Minimap icons for a champion in a given skin: that skin's circle icon and its form
+  // variants (e.g. Kayle's level-11 icon). Falls back to the base skin's circle icons.
+  async circleIcons(champKey, skinNum) {
+    if (!champKey) return [];
+    const folder = champKey.toLowerCase();
+    const listing = await this._cdJson(`hud/${folder}.json`, `${CDRAGON}/json/latest/game/assets/characters/${folder}/hud/`);
+    const files = (Array.isArray(listing) ? listing : []).filter((e) => e.type === 'file' && /\.png$/.test(e.name)).map((e) => e.name);
+    const esc = folder.replace(/[^a-z0-9]/g, '');
+    const parent = await this._skinParent(champKey, Number(skinNum) || 0);
+    const forSkin = (n) => files.filter((f) => new RegExp(`^${esc}_circle_${n}(?:_[^.]*)?\\.png$`).test(f));
+    let pick = parent ? forSkin(parent) : [];
+    if (!pick.length) pick = forSkin(0);
+    if (!pick.length) pick = files.filter((f) => new RegExp(`^${esc}_circle(?:_(?!\\d)[^.]*)?\\.png$`).test(f));
+    const urls = [];
+    for (const f of pick.slice(0, 4)) {
+      const u = await this._dataUrlAbs(`hud/${folder}/${f}`, `${CDRAGON}/latest/game/assets/characters/${folder}/hud/${f}`);
+      if (u) urls.push(u);
+    }
+    return urls;
+  }
+  async _dataUrlAbs(rel, url) {
+    try { const b = await this._cd(rel, url); return b ? 'data:image/png;base64,' + b.toString('base64') : null; } catch (e) { return null; }
+  }
+
+  // Templates for the minimap reader: each champion's exact in-game minimap icon(s) for the
+  // skin they're using (from the Live Client's skinID), plus the Data Dragon portrait as a fallback.
   async forTeams(st) {
-    const load = async (list) => Promise.all(list.map(async (p) => ({ key: p.champKey, url: await this.champIcon(p.champKey) })));
+    const load = async (list) => Promise.all(list.map(async (p) => ({
+      key: p.champKey,
+      url: await this.champIcon(p.champKey),
+      circles: await this.circleIcons(p.champKey, p.skinID).catch(() => []),
+    })));
     return { enemies: await load(st.enemies), allies: await load(st.allies), me: st.me.champKey };
   }
 }

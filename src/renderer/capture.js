@@ -91,18 +91,32 @@ async function buildTemplates(ic) {
   const make = async (list) => {
     const out = [];
     for (const it of list || []) {
-      if (!it.url) continue;
-      try {
-        const img = await loadImg(it.url);
-        const variants = [];
-        for (const frac of [0.72, 0.82, 0.92]) {
-          const w = img.width * frac, o = (img.width - w) / 2;
-          ictx.clearRect(0, 0, ICON, ICON);
-          ictx.drawImage(img, o, o, w, w, 0, 0, ICON, ICON);
-          variants.push(ictx.getImageData(0, 0, ICON, ICON).data.slice());
-        }
-        out.push({ key: it.key, variants });
-      } catch (e) { /* skip */ }
+      const variants = [];
+      // the exact in-game minimap icons for this player's skin (and form changes) — best match
+      for (const u of it.circles || []) {
+        try {
+          const img = await loadImg(u);
+          for (const frac of [0.82, 0.92, 1.0]) {
+            const w = img.width * frac, o = (img.width - w) / 2;
+            ictx.clearRect(0, 0, ICON, ICON);
+            ictx.drawImage(img, o, o, w, w, 0, 0, ICON, ICON);
+            variants.push(ictx.getImageData(0, 0, ICON, ICON).data.slice());
+          }
+        } catch (e) { /* skip this file */ }
+      }
+      // Data Dragon's square portrait as a fallback
+      if (it.url) {
+        try {
+          const img = await loadImg(it.url);
+          for (const frac of [0.72, 0.82, 0.92]) {
+            const w = img.width * frac, o = (img.width - w) / 2;
+            ictx.clearRect(0, 0, ICON, ICON);
+            ictx.drawImage(img, o, o, w, w, 0, 0, ICON, ICON);
+            variants.push(ictx.getImageData(0, 0, ICON, ICON).data.slice());
+          }
+        } catch (e) { /* skip */ }
+      }
+      if (variants.length) out.push({ key: it.key, variants, exact: (it.circles || []).length > 0 });
     }
     return out;
   };

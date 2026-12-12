@@ -14,6 +14,22 @@ const stamp = (t) => `${String(Math.floor(t / 60)).padStart(2, '0')}-${String(Ma
 class GameLog {
   constructor(root) { this.root = path.join(root, 'logs'); fs.mkdirSync(this.root, { recursive: true }); this.dir = null; this.lastT = -1; }
 
+  // Save the minimap icons the reader is matching against (so a log shows exactly what it used)
+  saveIcons(ic) {
+    if (!this.dir || !ic) return;
+    try {
+      const d = path.join(this.dir, 'icons'); fs.mkdirSync(d, { recursive: true });
+      const summary = {};
+      for (const team of ['allies', 'enemies']) {
+        for (const p of ic[team] || []) {
+          summary[p.key] = { team, exactSkinIcons: (p.circles || []).length };
+          (p.circles || []).forEach((u, i) => fs.writeFileSync(path.join(d, `${team}_${p.key}_${i}.png`), Buffer.from(u.split(',')[1], 'base64')));
+        }
+      }
+      fs.writeFileSync(path.join(d, 'icons.json'), JSON.stringify(summary, null, 1));
+    } catch (e) { /* logging only */ }
+  }
+
   start() {
     const d = new Date();
     const name = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}_${String(d.getHours()).padStart(2, '0')}-${String(d.getMinutes()).padStart(2, '0')}`;

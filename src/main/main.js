@@ -118,7 +118,7 @@ function wireLiveClient() {
     if (!testMode) { startCapture(); setOverlayVisible(true); }
     if (engine.st) {
       const ic = await icons.forTeams(engine.st).catch(() => null);
-      if (ic) capture.webContents.send('capture:icons', ic);
+      if (ic) { capture.webContents.send('capture:icons', ic); gamelog.saveIcons(ic); }
     }
     const [champData, itemJson] = await Promise.all([icons.champData().catch(() => ({})), icons.itemData().catch(() => null)]);
     if (itemJson) engine.setGameData({ champData, itemJson });

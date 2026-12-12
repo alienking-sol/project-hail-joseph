@@ -548,6 +548,23 @@ test('build panel does not flip back and forth; a new build shows after holding 
   assert.notStrictEqual(names(e._build(B, 50)), a); // held for three checks: switch
 });
 
+test('icons: each player gets their skin\'s exact minimap icons (chromas use the parent skin; base as fallback)', async () => {
+  const os = require('os'), fs = require('fs'), path = require('path');
+  const { Icons } = require('../src/main/icons');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-icons-'));
+  const v = path.join(root, 'ddragon', '99.1.1');
+  const put = (rel, data) => { const f = path.join(v, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, data); };
+  put('champion.json', JSON.stringify({ data: { Kayle: { key: '10' } } }));
+  // real file names from CommunityDragon's kayle/hud listing
+  put('cdragon/hud/kayle.json', JSON.stringify(['kayle_circle_0.png', 'kayle_circle_0_lvl11.png', 'kayle_circle_1.png', 'kayle_circle_15.png', 'kayle_circle_15_lvl11.png', 'kayle_circle_1_lvl11.png', 'kayle_square.png'].map((name) => ({ type: 'file', name }))));
+  put('cdragon/champions/10.json', JSON.stringify({ skins: [{ id: 10000 }, { id: 10001 }, { id: 10015, chromas: [{ id: 10020 }] }] }));
+  for (const f of ['kayle_circle_0.png', 'kayle_circle_0_lvl11.png', 'kayle_circle_15.png', 'kayle_circle_15_lvl11.png']) put(`cdragon/hud/kayle/${f}`, f);
+  const ic = new Icons(root); ic.version = '99.1.1';
+  const dec = (u) => Buffer.from(u.split(',')[1], 'base64').toString();
+  assert.deepStrictEqual((await ic.circleIcons('Kayle', 20)).map(dec), ['kayle_circle_15.png', 'kayle_circle_15_lvl11.png']);   // chroma 20 → skin 15
+  assert.deepStrictEqual((await ic.circleIcons('Kayle', 7)).map(dec), ['kayle_circle_0.png', 'kayle_circle_0_lvl11.png']);      // no own icon → base
+});
+
 /* ---------- v0.4: Piper voice ---------- */
 const os = require('os');
 const { PiperVoice, speakable } = require('../src/main/voice');
