@@ -58,8 +58,11 @@ function teamfightCalls(ctx) {
     const deadE = enemies.filter((e) => e.isDead), deadA = allies.filter((a) => a.isDead);
     const missingEngager = eAlive.find((e) => HIGH_CC.has(e.champKey) && !shown(e) && ['TOP', 'JUNGLE', 'UTILITY'].includes(e.role));
     let text = null, level = 'info';
-    if (diff >= 1) { text = `${at}: ${aAlive.length}v${eAlive.length}, ${Math.round(Math.min(...deadE.map((e) => e.respawn || 0)))}s before they're back — numbers advantage`; level = 'go'; }
-    else if (diff <= -1) { text = `${at}: ${aAlive.length}v${eAlive.length} for ${Math.round(Math.min(...deadA.map((a) => a.respawn || 0)))}s — numbers disadvantage`; level = 'warn'; }
+    const eBack = deadE.length ? Math.min(...deadE.map((e) => e.respawn || 0)) : 0;
+    const aBack = deadA.length ? Math.min(...deadA.map((a) => a.respawn || 0)) : 0;
+    // a numbers edge only counts if it lasts long enough to fight with (8s+)
+    if (diff >= 1 && eBack >= 8) { text = `${at}: ${aAlive.length}v${eAlive.length}, ${Math.round(Math.min(...deadE.map((e) => e.respawn || 0)))}s before they're back — numbers advantage`; level = 'go'; }
+    else if (diff <= -1 && aBack >= 8) { text = `${at}: ${aAlive.length}v${eAlive.length} for ${Math.round(Math.min(...deadA.map((a) => a.respawn || 0)))}s — numbers disadvantage`; level = 'warn'; }
     else if (Math.abs(st.teamGoldDiff || 0) >= 2500) {
       const ahead = st.teamGoldDiff > 0;
       text = `${at}: your team is ${k(st.teamGoldDiff)} gold ${ahead ? 'ahead — the 5v5 favours you' : 'behind — the 5v5 favours them'}`;

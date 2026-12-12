@@ -282,6 +282,7 @@ test('coach: no "ahead — freeze" when behind in CS but up a level', () => {
 test('coach: no "take Baron" call when you are across the map', () => {
   const st = stats.compute(game({ time: 1500 }));
   st.enemiesDead = 2; st.alliesDead = 0; st.me.role = 'TOP';
+  st.enemies[0].isDead = true; st.enemies[0].respawn = 30; st.enemies[1].isDead = true; st.enemies[1].respawn = 25;
   st.objectives = { baron: { alive: true } };
   const far = new Coach().evaluate(st, { me: { x: 0.85, y: 0.85 }, visibleEnemies: [], ghosts: [] }, 100);
   assert.ok(!far || far.kind !== 'take');
@@ -548,7 +549,7 @@ test('build panel does not flip back and forth; a new build shows after holding 
   assert.notStrictEqual(names(e._build(B, 50)), a); // held for three checks: switch
 });
 
-test('icons: each player gets their skin\'s exact minimap icons (chromas use the parent skin; base as fallback)', async () => {
+test('icons: base minimap icons first, then the equipped skin\'s (chromas use the parent skin)', async () => {
   const os = require('os'), fs = require('fs'), path = require('path');
   const { Icons } = require('../src/main/icons');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hj-icons-'));
@@ -561,7 +562,7 @@ test('icons: each player gets their skin\'s exact minimap icons (chromas use the
   for (const f of ['kayle_circle_0.png', 'kayle_circle_0_lvl11.png', 'kayle_circle_15.png', 'kayle_circle_15_lvl11.png']) put(`cdragon/hud/kayle/${f}`, f);
   const ic = new Icons(root); ic.version = '99.1.1';
   const dec = (u) => Buffer.from(u.split(',')[1], 'base64').toString();
-  assert.deepStrictEqual((await ic.circleIcons('Kayle', 20)).map(dec), ['kayle_circle_15.png', 'kayle_circle_15_lvl11.png']);   // chroma 20 → skin 15
+  assert.deepStrictEqual((await ic.circleIcons('Kayle', 20)).map(dec), ['kayle_circle_0.png', 'kayle_circle_0_lvl11.png', 'kayle_circle_15.png', 'kayle_circle_15_lvl11.png']);   // base first, then chroma 20 → skin 15
   assert.deepStrictEqual((await ic.circleIcons('Kayle', 7)).map(dec), ['kayle_circle_0.png', 'kayle_circle_0_lvl11.png']);      // no own icon → base
 });
 
@@ -585,6 +586,33 @@ test('game log: README, meta, enemies, coach reasons, events and snapshots are r
   assert.strictEqual(line.det[0].src, 'skin');
   assert.strictEqual(line.reader.exactIcons, 10);
   assert.ok(fs.existsSync(path.join(g.dir, 'minimap_10-00_call-event.png')));
+});
+
+test('game 6 fixes: every objective gets its setup call, not just the first', () => {
+  const coach = noOnce(new Coach(), 'matchup', 'firstclear', 'scuttle');
+  const mm = { me: { x: 0.1, y: 0.2, src: 'icon' }, waves: {}, visibleEnemies: [], ghosts: [], allies: [] };
+  const a = coach.evaluate(stats.compute(game({ time: 400 })), mm, 100);                    // Voidgrubs at 8:00
+  assert.strictEqual(a.kind, 'objective');
+  const st = stats.compute(game({ time: 830 })); st.phase = 'laning';                       // Herald at 15:00, in 70s
+  const b = coach.evaluate(st, mm, 600);
+  assert.ok(b && b.kind === 'objective' && /Herald/.test(b.text), b && b.text);
+});
+
+test('game 6 fixes: an enemy about to respawn does not count toward a "dead for" window', () => {
+  const st = stats.compute(game({ time: 1440 })); st.phase = 'mid'; st.me.role = 'TOP';
+  st.enemies.forEach((e, i) => { e.isDead = i < 4; e.respawn = i === 0 ? 3 : 25; }); st.enemiesDead = 4;
+  st.objectives = {};
+  const c = noOnce(new Coach(), 'matchup').evaluate(st, { me: { x: 0.67, y: 0.92, src: 'icon' }, waves: {}, visibleEnemies: [], ghosts: [], allies: [] }, 100);
+  assert.strictEqual(c.kind, 'take');
+  assert.match(c.text, /^3 enemies dead for 25s/);
+});
+
+test('game 6 fixes: your lane opponent standing next to you is not a fight', () => {
+  const st = stats.compute(game({ time: 300 }));
+  const mm = { me: { x: 0.08, y: 0.4, src: 'icon' }, waves: {}, visibleEnemies: [{ champ: 'Darius', x: 0.09, y: 0.42 }], ghosts: [], allies: [] };
+  const coach = noOnce(new Coach(), 'matchup', 'firstclear'); coach.spikes = new Set(['L2', 'L3', 'L6', 'L11']);
+  coach.evaluate(st, mm, 100);
+  assert.ok(!coach.debug.some((d) => d.endsWith(':fighting')), coach.debug.join(' '));
 });
 
 /* ---------- v0.4: Piper voice ---------- */

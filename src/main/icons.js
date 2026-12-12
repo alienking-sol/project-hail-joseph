@@ -84,8 +84,8 @@ class Icons {
     return skinNum;
   }
 
-  // Minimap icons for a champion in a given skin: that skin's circle icon and its form
-  // variants (e.g. Kayle's level-11 icon). Falls back to the base skin's circle icons.
+  // Minimap icons for a champion: the base circle icon and its form variants (e.g. Kayle's
+  // level-11 icon), then the equipped skin's circle icons.
   async circleIcons(champKey, skinNum) {
     if (!champKey) return [];
     const folder = champKey.toLowerCase();
@@ -94,11 +94,15 @@ class Icons {
     const esc = folder.replace(/[^a-z0-9]/g, '');
     const parent = await this._skinParent(champKey, Number(skinNum) || 0);
     const forSkin = (n) => files.filter((f) => new RegExp(`^${esc}_circle_${n}(?:_[^.]*)?\\.png$`).test(f));
-    let pick = parent ? forSkin(parent) : [];
-    if (!pick.length) pick = forSkin(0);
-    if (!pick.length) pick = files.filter((f) => new RegExp(`^${esc}_circle(?:_(?!\\d)[^.]*)?\\.png$`).test(f));
+    // The base skin's circle icons always come first: game logs show the minimap drawing the
+    // default icon even when a player has a skin equipped (Mordekaiser skin 39, Ahri skin 28 and
+    // Ezreal skin 31 all appeared with their default icons). The skin's own icons are added too.
+    let base = forSkin(0);
+    if (!base.length) base = files.filter((f) => new RegExp(`^${esc}_circle(?:_(?!\\d)[^.]*)?\\.png$`).test(f));
+    const skin = parent ? forSkin(parent) : [];
+    const pick = [...new Set([...base.slice(0, 3), ...skin.slice(0, 3)])];
     const urls = [];
-    for (const f of pick.slice(0, 4)) {
+    for (const f of pick) {
       const u = await this._dataUrlAbs(`hud/${folder}/${f}`, `${CDRAGON}/latest/game/assets/characters/${folder}/hud/${f}`);
       if (u) urls.push(u);
     }

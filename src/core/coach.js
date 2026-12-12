@@ -28,7 +28,7 @@ const CONFIG = {
   fightRadius: 0.07,      // an enemy this close on the minimap = you're probably fighting
   fightMinPriority: 85,   // only these get through mid-fight
   cooldown: {             // seconds before the same kind of call can repeat
-    jungler: 12, spotted: 90, unseen: 75, push: 45, take: 45, objective: 9999, event: 0,
+    jungler: 12, spotted: 90, unseen: 75, push: 45, take: 45, objective: 30, event: 0,
     back: 60, oppback: 90, cannon: 90, holdback: 90, spike: 20, level2: 9999, freeze: 150, behind: 180,
     firstclear: 9999, lowhp: 60, missing: 60, sideopen: 120, item: 30,
     fight: 45, lostfight: 60, carrydead: 60, gank: 60, jgobj: 60, scuttle: 9999, roam: 90, controlward: 300, matchup: 9999, respect: 20,
@@ -90,7 +90,12 @@ class Coach {
     const laning = laning0(st);
     const t = st.gameTime;
     const visible = (mm && mm.visibleEnemies) || [];
-    const fighting = !!(posSure && visible.some((e) => !e.inferred && dist(e, myPos) < c.fightRadius));
+    // fighting = an enemy right on you AND (2+ enemies close, or your HP dropping fast).
+    // A lane opponent standing near you in lane isn't a fight and mustn't mute laning tips.
+    this.hpHist = (this.hpHist || []).filter((h) => now - h.t <= 3); this.hpHist.push({ t: now, hp: me.hpPct });
+    const hpDrop = this.hpHist.length ? Math.max(...this.hpHist.map((h) => h.hp)) - me.hpPct : 0;
+    const close = posSure ? visible.filter((e) => !e.inferred && dist(e, myPos) < c.fightRadius).length : 0;
+    const fighting = close >= 1 && (close >= 2 || hpDrop >= 0.12);
     const once = (key) => !this.once.has(key);
     const enemies = st.enemies || [];
     const nameOf = (key) => (enemies.find((e) => e.champKey === key) || {}).champ || key;
@@ -139,7 +144,7 @@ class Coach {
     }
     // 6. Jungler unseen a long time while I'm pushed up
     const unseenGap = laning ? c.cooldown.unseen : c.cooldown.unseen * 2;   // after laning it's mostly noise
-    if (jg && !jg.isDead && posSure && !grouped && inLane && (this.last.unseen == null || now - this.last.unseen >= unseenGap) && (jgAge == null ? t > 210 : jgAge >= c.unseenAge) && prog != null && prog > 0.6) {
+    if (jg && !jg.isDead && (st.enemiesDead || 0) < 3 && posSure && !grouped && inLane && (this.last.unseen == null || now - this.last.unseen >= unseenGap) && (jgAge == null ? t > 210 : jgAge >= c.unseenAge) && prog != null && prog > 0.6) {
       const spot = pickWard(st.myTeam, lane, prog);
       add('unseen', 60, `${jg.champ} unseen${jgAge == null ? '' : ` ${Math.round(jgAge)}s`} and you're pushed up${spot ? ` — ward ${spot.name}` : ''}`, { level: 'warn', spot });
     }
@@ -165,16 +170,19 @@ class Coach {
       add('push', 80, `${st.opp.champ} dead (${Math.round(st.opp.respawn)}s) — ${me.gold >= backGold ? 'shove, then recall' : 'shove and hit the tower'}`, { level: 'go' });
     }
     const obj = st.objectives || {};
-    const up = (st.enemiesDead || 0) - (st.alliesDead || 0);
-    if (st.enemiesDead >= 2 && up >= 1 && minEnemyRespawn >= 15) {
+    // enemies who stay dead long enough to use (one about to respawn doesn't count)
+    const longDead = enemies.filter((e) => e.isDead && (e.respawn || 0) >= 15);
+    const longFor = Math.min(...longDead.map((e) => e.respawn || 0), 999);
+    const up = longDead.length - (st.alliesDead || 0);
+    if (longDead.length >= 2 && up >= 1) {
       let target = null;
       for (const key of ['baron', 'dragon', 'herald', 'grubs']) {
         const o = obj[key];
         const reach = me.role === 'JUNGLE' || (posSure && dist(myPos, OBJECTIVES[key]) <= c.takeRange);
         if (o && o.alive && reach) { target = OBJECTIVES[key].name; break; }
       }
-      if (target) add('take', 85, `${st.enemiesDead} enemies dead for ${Math.round(minEnemyRespawn)}s — ${target} window`, { level: 'go', spot: OBJECTIVES[Object.keys(OBJECTIVES).find((k) => OBJECTIVES[k].name === target)] });
-      else if (!laning && up >= 2) add('take', 75, `${st.enemiesDead} enemies dead for ${Math.round(minEnemyRespawn)}s — tower window`, { level: 'go' });
+      if (target) add('take', 85, `${longDead.length} enemies dead for ${Math.round(longFor)}s — ${target} window`, { level: 'go', spot: OBJECTIVES[Object.keys(OBJECTIVES).find((k) => OBJECTIVES[k].name === target)] });
+      else if (!laning && up >= 2) add('take', 75, `${longDead.length} enemies dead for ${Math.round(longFor)}s — tower window`, { level: 'go' });
     }
 
     // ---------- Objective setup: one call per spawn ----------
