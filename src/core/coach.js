@@ -129,7 +129,7 @@ class Coach {
     if (me.hpPct < 0.35 && posSure && !fighting && !grouped) {
       const close = visible.find((e) => !e.inferred && dist(e, myPos) < 0.15);
       if (close || (posSure && inLane && prog != null && prog > 0.5)) {
-        add('lowhp', 74, close ? `Low HP with ${nameOf(close.champ)} close — recall window` : 'Low HP and pushed up — recall window', { level: 'warn' });
+        add('lowhp', 78, close ? `Low HP with ${nameOf(close.champ)} close — recall window` : 'Low HP and pushed up — recall window', { level: 'warn' });
       }
     }
     // 4. First clear ending: the first gank window of the game (once)
@@ -346,7 +346,10 @@ class Coach {
     while (this.history.length && now - this.history[0] >= c.budgetWindow) this.history.shift();
     // tiered budget: low-value calls can't use up the slots the important ones need
     const used = this.history.length;
-    const underBudget = (x) => used < (x.priority >= 85 ? c.budget + 1 : x.priority >= 60 ? c.budget : c.budget - 2);
+    // tiers (from the research ranking): survival/objective/recall windows (75+) can use the whole
+    // budget; nice-to-know calls (jungler spotted far away, level races, matchup notes…) only the
+    // first budget-2 slots, so they never crowd out an objective or recall window later on
+    const underBudget = (x) => used < (x.priority >= 85 ? c.budget + 1 : x.priority >= 75 ? c.budget : c.budget - 2);
     cands.sort((a, b) => b.priority - a.priority);
     const pick = cands.find((x) => this._ready(x, now) && (x.urgent || (underBudget(x) && now - this.lastAny >= c.minGap)));
     for (const x of cands) {
