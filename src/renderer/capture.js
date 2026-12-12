@@ -19,7 +19,8 @@ hj.on('capture:start', async (c) => {
 });
 hj.on('capture:stop', stop);
 hj.on('capture:preview', (v) => { previewOn = v; });
-hj.on('capture:icons', (ic) => { buildTemplates(ic).then((t) => { templates = t; }); });
+hj.on('capture:icons', (ic) => { selfIcon = newSelf(); buildTemplates(ic).then((t) => { templates = t; }); });
+hj.on('capture:self', (v) => { selfIcon.alive = !!(v && v.alive); });
 
 function stop() {
   clearTimeout(timer); timer = null;
@@ -66,6 +67,7 @@ function step() {
   if (templates) {
     identify(det.enemies, templates.enemies);
     identify(det.allies, templates.allies);
+    learnSelf(det);
   }
   hj.send('detections', det);
   if (cfg.mode === 'screen' && performance.now() - lastLogFrame > 10000) {
@@ -104,7 +106,54 @@ async function buildTemplates(ic) {
     }
     return out;
   };
-  return { enemies: await make(ic.enemies), allies: await make(ic.allies) };
+  return { enemies: await make(ic.enemies), allies: await make(ic.allies), me: ic.me || null };
+}
+
+/*
+ * Your own icon: the minimap shows your skin, and some champions' icons change during
+ * the game (Kayle's does when she ascends), so Data Dragon's portrait often doesn't match.
+ * We learn it while playing: when you're alive and the camera box has exactly one ally
+ * icon near its centre (camera on you), sample that icon. Samples are grouped by how
+ * alike they look; a group seen at least 4 times becomes one of your templates. The odd
+ * sample of a teammate walking past forms its own small group and is never used, and
+ * a sample that looks more like a teammate's portrait than yours is skipped.
+ */
+function newSelf() { return { alive: true, last: null, streak: 0, groups: [] }; }
+let selfIcon = newSelf();
+function learnSelf(det) {
+  const L = selfIcon, me = templates && templates.me;
+  if (!me) return;
+  const cam = det.camera;
+  const near = cam && L.alive ? det.allies.filter((a) => Math.hypot(a.x - cam.x, a.y - cam.y) < 0.06) : [];
+  const a = near.length === 1 ? near[0] : null;
+  const clear = a && (!a.champ || a.champ === me) && !det.allies.some((b) => b !== a && Math.hypot(b.x - a.x, b.y - a.y) < 0.09)
+    && !det.enemies.some((b) => Math.hypot(b.x - a.x, b.y - a.y) < 0.09);
+  if (!clear) { L.streak = 0; L.last = null; return; }
+  if (L.last && Math.hypot(a.x - L.last.x, a.y - L.last.y) > 0.03) L.streak = 0;
+  L.last = { x: a.x, y: a.y };
+  L.streak++;
+  if (L.streak < 10 || L.streak % 5) return;           // steady for ~2s, then a sample every ~1s
+  const px = iconAt(a).slice();
+  // skip samples that look like a teammate's portrait rather than ours
+  const mine = templates.allies.find((x) => x.key === me);
+  if (!mine) return;
+  const costOf = (t) => Math.min(...t.variants.map((v) => cost(px, v)));
+  const myCost = costOf(mine);
+  if (templates.allies.some((t) => t.key !== me && costOf(t) < Math.min(0.5, myCost - 0.1))) return;
+  // add to the closest group, or start a new one
+  let g = null, best = 0.45;
+  for (const x of L.groups) { const c = cost(px, x.avg); if (c < best) { best = c; g = x; } }
+  if (!g) { g = { acc: new Float32Array(px.length), n: 0, avg: px }; L.groups.push(g); if (L.groups.length > 12) L.groups.sort((p, q) => q.n - p.n).pop(); }
+  if (g.n < 30) {
+    for (let i = 0; i < px.length; i++) g.acc[i] += px[i];
+    g.n++;
+    const v = new Uint8ClampedArray(px.length);
+    for (let i = 0; i < px.length; i++) v[i] = g.acc[i] / g.n;
+    g.avg = v;
+  }
+  const learned = L.groups.filter((x) => x.n >= 4).sort((p, q) => q.n - p.n).slice(0, 3).map((x) => x.avg);
+  mine.base = mine.base || mine.variants;
+  mine.variants = mine.base.concat(learned);
 }
 
 const MASK = (() => {

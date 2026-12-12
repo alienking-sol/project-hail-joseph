@@ -48,7 +48,8 @@ class ChampionTracker {
       // respawned: we know they're in their fountain right now
       s.dead = false;
       const f = FOUNTAIN[this.enemyTeam] || FOUNTAIN.CHAOS;
-      s.x = f.x; s.y = f.y; s.lastSeen = now != null ? now : s.lastSeen; s.visible = false;
+      // no marker is drawn there (the fountain isn't a sighting), but tracking uses the position
+      s.x = f.x; s.y = f.y; s.lastSeen = now != null ? now : s.lastSeen; s.visible = false; s.inFountain = true;
     }
   }
 
@@ -110,7 +111,8 @@ class ChampionTracker {
     return solve(0, 0).pick;
   }
 
-  update(dets, now, allies) {
+  // stackedRings: enemy rings partly hidden under another enemy icon (detector.enemyStacked)
+  update(dets, now, allies, stackedRings) {
     dets = dets.slice(0, 8);
     const pick = this.assign(dets, now);
     const matched = new Set();
@@ -129,7 +131,7 @@ class ChampionTracker {
         s.vx = s.vx * (1 - a) + ((d.x - s.x) / dt) * a;
         s.vy = s.vy * (1 - a) + ((d.y - s.y) / dt) * a;
       } else { s.vx = 0; s.vy = 0; }
-      s.x = d.x; s.y = d.y; s.lastSeen = now; s.lastMatched = now; s.visible = true; s.stacked = false;
+      s.x = d.x; s.y = d.y; s.lastSeen = now; s.lastMatched = now; s.visible = true; s.stacked = false; s.inFountain = false;
       matched.add(j);
     });
     const cover = dets.concat(allies || []);
@@ -145,6 +147,22 @@ class ChampionTracker {
       }
       s.visible = false; s.stacked = false;                                         // gone into fog: marker stays here
     });
+    // An icon peeking out from under another enemy icon is a champion we can't read.
+    // Give it to the unseen champion who could most plausibly be there, so their old
+    // "last seen" marker doesn't sit somewhere they clearly left.
+    for (const p of stackedRings || []) {
+      if (this.slots.some((s) => !s.dead && (s.visible || s.stacked) && !matched.has(this.slots.indexOf(s)) && Math.hypot(s.x - p.x, s.y - p.y) < 0.03)) continue;
+      let best = null, bestR = Infinity;
+      this.slots.forEach((s, j) => {
+        if (matched.has(j) || s.dead || s.visible || s.stacked || s.lastSeen < 0) return;
+        const reach = BASE_REACH + MOVE_PER_SEC * Math.max(0, now - s.lastSeen) * 1.3;
+        const r = Math.hypot(s.x - p.x, s.y - p.y) / reach;
+        if (r <= 1 && r < bestR) { best = s; bestR = r; }
+      });
+      if (!best) continue;
+      best.x = p.x; best.y = p.y; best.vx = 0; best.vy = 0; best.lastSeen = now; best.visible = true;
+      best.stacked = true; best.stackStart = now; best.inFountain = false; best.pending = null;
+    }
   }
 
   visible() {
@@ -154,7 +172,7 @@ class ChampionTracker {
   ghosts(now, maxAge) {
     return this.slots
       .filter((s) => !s.visible && !s.dead && s.lastSeen >= 0 && now - s.lastSeen <= maxAge)
-      .map((s) => ({ champ: s.champ, x: s.x, y: s.y, age: Math.max(0, now - s.lastSeen) }));
+      .map((s) => ({ champ: s.champ, x: s.x, y: s.y, age: Math.max(0, now - s.lastSeen), fountain: !!s.inFountain }));
   }
 }
 

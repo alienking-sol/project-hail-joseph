@@ -18,6 +18,7 @@ const { zoneOf, relProgress, spotsFor, dist, OBJECTIVES } = require('./mapgeo');
 const { nextArrivals } = require('./waveclock');
 const K = require('./champknowledge');
 const roles = require('./roles');
+const { teamfightCalls } = require('./teamfight');
 
 const CONFIG = {
   showSeconds: 6,
@@ -30,7 +31,7 @@ const CONFIG = {
     jungler: 12, spotted: 90, unseen: 75, push: 45, take: 45, objective: 9999, event: 0,
     back: 60, oppback: 90, cannon: 90, holdback: 90, spike: 20, level2: 9999, freeze: 150, behind: 180,
     firstclear: 9999, lowhp: 60, missing: 60, sideopen: 120, item: 30,
-    gank: 60, jgobj: 60, scuttle: 9999, roam: 90, controlward: 300, matchup: 9999, respect: 20,
+    fight: 45, lostfight: 60, carrydead: 60, gank: 60, jgobj: 60, scuttle: 9999, roam: 90, controlward: 300, matchup: 9999, respect: 20,
   },
   firstBackGold: 1100,     // first back: a real component, not a walk
   backGold: 1300,
@@ -73,6 +74,9 @@ class Coach {
     if (me.isDead) { this.current = null; return null; }
 
     const myPos = mm && mm.me;
+    // the camera box is where you're looking, not where you are: calls about how far
+    // you've pushed or what's around you need your actual icon
+    const posSure = !!(myPos && myPos.src !== 'camera');
     const zone = myPos ? zoneOf(myPos) : null;
     const lane = zone && LANE_NAME[zone] ? zone : me.lane;
     const prog = myPos && lane ? relProgress(lane, myPos, st.myTeam) : null;
@@ -104,7 +108,7 @@ class Coach {
       add('jungler', 100, `${jg.champ} near you${jgAge < 1 ? '' : ` (${Math.round(jgAge)}s ago)`}`, { level: 'danger', urgent: true });
     }
     // 2. Deep in a side lane after laning with most of their team off the map
-    if (!laning && myPos && (zone === 'TOP' || zone === 'BOT') && prog != null && prog > 0.55 && !grouped && mm) {
+    if (!laning && posSure && (zone === 'TOP' || zone === 'BOT') && prog != null && prog > 0.55 && !grouped && mm) {
       const alive = enemies.filter((e) => !e.isDead);
       const missing = alive.filter((e) => {
         if (visible.some((v) => v.champ === e.champKey)) return false;
@@ -118,7 +122,7 @@ class Coach {
     // 3. Low HP with a threat close
     if (me.hpPct < 0.35 && myPos && !fighting && !grouped) {
       const close = visible.find((e) => dist(e, myPos) < 0.15);
-      if (close || (inLane && prog != null && prog > 0.5)) {
+      if (close || (posSure && inLane && prog != null && prog > 0.5)) {
         add('lowhp', 74, close ? `Low HP with ${nameOf(close.champ)} close — recall window` : 'Low HP and pushed up — recall window', { level: 'warn' });
       }
     }
@@ -134,7 +138,7 @@ class Coach {
     }
     // 6. Jungler unseen a long time while I'm pushed up
     const unseenGap = laning ? c.cooldown.unseen : c.cooldown.unseen * 2;   // after laning it's mostly noise
-    if (jg && !jg.isDead && !grouped && inLane && (this.last.unseen == null || now - this.last.unseen >= unseenGap) && (jgAge == null ? t > 210 : jgAge >= c.unseenAge) && prog != null && prog > 0.6) {
+    if (jg && !jg.isDead && posSure && !grouped && inLane && (this.last.unseen == null || now - this.last.unseen >= unseenGap) && (jgAge == null ? t > 210 : jgAge >= c.unseenAge) && prog != null && prog > 0.6) {
       const spot = pickWard(st.myTeam, lane, prog);
       add('unseen', 60, `${jg.champ} unseen${jgAge == null ? '' : ` ${Math.round(jgAge)}s`} and you're pushed up${spot ? ` — ward ${spot.name}` : ''}`, { level: 'warn', spot });
     }
@@ -165,7 +169,7 @@ class Coach {
       let target = null;
       for (const key of ['baron', 'dragon', 'herald', 'grubs']) {
         const o = obj[key];
-        const reach = me.role === 'JUNGLE' || (myPos && dist(myPos, OBJECTIVES[key]) <= c.takeRange);
+        const reach = me.role === 'JUNGLE' || (posSure && dist(myPos, OBJECTIVES[key]) <= c.takeRange);
         if (o && o.alive && reach) { target = OBJECTIVES[key].name; break; }
       }
       if (target) add('take', 85, `${st.enemiesDead} enemies dead for ${Math.round(minEnemyRespawn)}s — ${target} window`, { level: 'go', spot: OBJECTIVES[Object.keys(OBJECTIVES).find((k) => OBJECTIVES[k].name === target)] });
@@ -220,22 +224,26 @@ class Coach {
       for (const i of (st.opp && st.opp.items) || []) if (i.done) this.once.add(itemKey('opp', i));
     }
     const ORD = ['', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth'];
-    const itemCall = (who, champKey, items, make) => {
+    this.itemSeen = this.itemSeen || new Map();
+    const itemCall = (who, champKey, items, make, canSay) => {
       const doneItems = (items || []).filter((i) => i.done);
+      for (const i of doneItems) if (!this.itemSeen.has(itemKey(who, i))) this.itemSeen.set(itemKey(who, i), t);
       const fresh = doneItems.find((i) => once(itemKey(who, i)));
       if (!fresh) return;
+      // only news while it's news: an item bought minutes ago is never announced
+      if (!canSay || t - this.itemSeen.get(itemKey(who, fresh)) > 20) { this.once.add(itemKey(who, fresh)); return; }
       const spikes = K.itemSpikeCounts(champKey, this.champData);
       if (spikes.includes(doneItems.length)) make(fresh, ORD[doneItems.length] || doneItems.length);
       else this.once.add(itemKey(who, fresh));     // not a spike: remember it silently
     };
-    itemCall('me', me.champKey, me.items, (it, n) => add('item', 62, `${it.name} done — ${n}-item power spike`, { level: 'go', onceKey: itemKey('me', it) }));
-    if (st.opp && (laning || inLane)) itemCall('opp', st.opp.champKey, st.opp.items, (it, n) => add('item', 52, `${st.opp.champ} finished ${it.name} — ${n}-item spike, respect trades`, { level: 'warn', onceKey: itemKey('opp', it) }));
+    itemCall('me', me.champKey, me.items, (it, n) => add('item', 62, `${it.name} done — ${n}-item power spike`, { level: 'go', onceKey: itemKey('me', it) }), true);
+    if (st.opp) itemCall('opp', st.opp.champKey, st.opp.items, (it, n) => add('item', 52, `${st.opp.champ} finished ${it.name} — ${n}-item spike, respect trades`, { level: 'warn', onceKey: itemKey('opp', it) }), laning || inLane);
 
     // ---------- Role windows: jungle ganks/objectives, mid & support roams, vision ----------
     const myWaveR = mm && mm.waves && me.lane ? mm.waves[me.lane] : null;
-    const ctx = { st, mm, me, myPos, laning, t, jgTrack, myWave: myWaveR, zone };
+    const ctx = { st, mm, me, myPos: posSure ? myPos : null, laning, t, jgTrack, myWave: myWaveR, zone: posSure ? zone : null };
     const roleCands = me.role === 'JUNGLE' ? roles.jungleCalls(ctx) : roles.roamCalls(ctx);
-    for (const x of roleCands.concat(roles.visionCalls(ctx))) if (!x.onceKey || once(x.onceKey)) cands.push(x);
+    for (const x of roleCands.concat(roles.visionCalls(ctx), teamfightCalls(ctx))) if (!x.onceKey || once(x.onceKey)) cands.push(x);
 
     // ---------- Laning (wave management + recall timing) ----------
     const laner = laning && ['TOP', 'MIDDLE', 'BOTTOM', 'UTILITY'].includes(me.role) && me.lane;
@@ -292,7 +300,7 @@ class Coach {
     }
 
     // ---------- After laning: side lane open ----------
-    if (!laning && myPos && (zone === 'TOP' || zone === 'BOT') && !grouped && visible.length >= 4) {
+    if (!laning && posSure && (zone === 'TOP' || zone === 'BOT') && !grouped && visible.length >= 4) {
       const far = visible.filter((e) => dist(e, myPos) > 0.5);
       const objSoon = Object.values(obj).some((o) => o && !o.alive && o.in <= 60);
       if (far.length >= 4 && !objSoon) add('sideopen', 50, `${far.length} enemies shown ${sideOf(far[0]).replace(' side', '')} side — ${LANE_NAME[zone]} is open`, { level: 'go' });
@@ -302,7 +310,7 @@ class Coach {
     const F = this.feats;
     const allowed = (x) => F.liveCalls !== false && (
       ['jungler', 'spotted', 'unseen', 'firstclear', 'missing', 'gank', 'scuttle'].includes(x.kind) ? F.junglerTracking
-        : ['take', 'objective', 'event', 'jgobj'].includes(x.kind) ? F.objectiveCalls
+        : ['take', 'objective', 'event', 'jgobj', 'fight', 'lostfight', 'carrydead'].includes(x.kind) ? F.objectiveCalls
           : F.laningCalls);
     for (let i = cands.length - 1; i >= 0; i--) if (!allowed(cands[i]) || (fighting && cands[i].priority < c.fightMinPriority && !cands[i].urgent)) cands.splice(i, 1);
 

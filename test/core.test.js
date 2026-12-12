@@ -11,6 +11,8 @@ const { zoneOf, relProgress } = require('../src/core/mapgeo');
 const { waveStates } = require('../src/core/waves');
 const { Engine } = require('../src/core/engine');
 const { game } = require('./fixtures/livegame');
+const { buildFor } = require('../src/core/itembuild');
+const { ChampionTracker } = require('../src/core/champtracker');
 
 const png = (f) => PNG.sync.read(fs.readFileSync(path.join(__dirname, 'fixtures', f)));
 
@@ -190,7 +192,7 @@ test('engine end-to-end with real minimap + fake live data', () => {
 });
 
 /* ---------- v0.3: item builds ---------- */
-const { buildFor } = require('../src/core/itembuild');
+
 const dd = require('./fixtures/ddragon');
 const en = (keys, extra) => keys.map((k) => Object.assign({ champ: k, champKey: k, role: '', items: [] }, (extra || {})[k] || {}));
 
@@ -417,6 +419,72 @@ test('champion notes: every entry is well-formed', () => {
   assert.ok(Object.keys(K.CHAMPS).length >= 140);
 });
 
+/* ---------- v0.18: teamfights, tracking, items ---------- */
+
+
+
+test('teamfight: fight forming with a numbers advantage', () => {
+  const st = stats.compute(game({ time: 1300, e4: { isDead: true, respawn: 30 } })); st.phase = 'mid';
+  const mm = { me: { x: 0.5, y: 0.5 }, waves: {}, ghosts: [], allies: [{ x: 0.52, y: 0.5 }, { x: 0.48, y: 0.52 }],
+    visibleEnemies: [{ champ: 'Darius', x: 0.6, y: 0.4 }, { champ: 'Fizz', x: 0.62, y: 0.42 }, { champ: 'Khazix', x: 0.6, y: 0.45 }] };
+  const c = noOnce(new Coach(), 'matchup').evaluate(st, mm, 100);
+  assert.strictEqual(c.kind, 'fight');
+  assert.match(c.text, /Fight forming: 5v4, 30s before they're back — numbers advantage/);
+});
+
+test('teamfight: lost fight warning', () => {
+  const dead = { isDead: true, respawn: 25 };
+  const g = game({ time: 1500 });
+  for (const p of g.allPlayers.filter((p) => p.team === 'ORDER' && !/Foster/.test(p.riotId)).slice(0, 3)) { p.isDead = true; p.respawnTimer = 25; }
+  const st = stats.compute(g); st.phase = 'mid';
+  const c = noOnce(new Coach(), 'matchup').evaluate(st, quietMM({ x: 0.2, y: 0.8 }), 100);
+  assert.strictEqual(c.kind, 'lostfight');
+  void dead;
+});
+
+test('tracker: a respawned enemy gets no fountain marker on the overlay', () => {
+  const tr = new ChampionTracker(); tr.setRoster(['Briar'], 'CHAOS');
+  tr.setDead('Briar', true, 10); tr.setDead('Briar', false, 40);
+  const g = tr.ghosts(41, 45);
+  assert.ok(g.length === 0 || g[0].fountain === true);
+});
+
+test('tracker: an enemy hidden under another enemy icon stops being a stale "last seen" marker', () => {
+  const tr = new ChampionTracker(); tr.setRoster(['Katarina', 'Briar'], 'CHAOS');
+  const det = (champ, x, y) => ({ x, y, costs: { Katarina: champ === 'Katarina' ? 0.2 : 0.9, Briar: champ === 'Briar' ? 0.2 : 0.9 } });
+  for (let t = 0; t < 2; t += 0.2) tr.update([det('Katarina', 0.5, 0.6), det('Briar', 0.3, 0.7)], t);
+  // Katarina walks under Briar's icon at our base; only a sliver of her ring shows
+  for (let t = 10; t < 12; t += 0.2) tr.update([det('Briar', 0.3, 0.7)], t, [], [{ x: 0.29, y: 0.71 }]);
+  assert.ok(!tr.ghosts(12, 45).some((g) => g.champ === 'Katarina'), JSON.stringify(tr.ghosts(12, 45)));
+});
+
+test('detector: partly hidden icons in a stack are found (37:32 snapshot)', () => {
+  const im = png('minimap_stack.png');
+  const r = D.detect(im.data, { size: im.width });
+  assert.ok(r.enemyStacked.length >= 1, JSON.stringify(r.enemyStacked));
+});
+
+test('item build changes with the enemy comp and who is fed', () => {
+  const dd = require('./fixtures/ddragon');
+  const me = { champKey: 'Kayle', items: [] };
+  const E = (k, o) => Object.assign({ champ: k, champKey: k, items: [], itemGold: 3000, kills: 1, deaths: 1 }, o || {});
+  const a = buildFor(me, ['Darius', 'Khazix', 'Fizz', 'Kaisa', 'Nautilus'].map((k) => E(k)), dd.champData, dd.itemJson);
+  const b = buildFor(me, ['Darius', 'Soraka', 'Aatrox', 'Kaisa', 'Nautilus'].map((k) => E(k)), dd.champData, dd.itemJson);
+  assert.notDeepStrictEqual(a.items.map((i) => i.name), b.items.map((i) => i.name));
+  const c = buildFor(me, ['Darius', 'Khazix', 'Fizz', 'Kaisa', 'Nautilus'].map((k) => E(k, k === 'Fizz' ? { kills: 9, deaths: 1, itemGold: 9000 } : {})), dd.champData, dd.itemJson);
+  assert.ok(c.items.some((i) => /fed Fizz/.test(i.reason)), JSON.stringify(c.items));
+});
+
+test('coach: an enemy item bought minutes ago is never announced late', () => {
+  const dd = { itemJson: { data: { 6672: { name: 'Kraken Slayer', gold: { total: 3000 }, tags: [] } } } };
+  const coach = noOnce(new Coach(), 'matchup');
+  const mk = (t, items) => { const st = stats.compute(game({ time: t })); st.opp.items = items; markFinished(st.opp.items, dd); st.phase = 'mid'; return st; };
+  coach.evaluate(mk(880, []), quietMM({ x: 0.9, y: 0.9 }), 0);
+  coach.evaluate(mk(890, [{ itemID: 6672 }]), quietMM({ x: 0.9, y: 0.9 }), 10);       // bought while you're away from lane
+  const late = coach.evaluate(mk(1190, [{ itemID: 6672 }]), quietMM({ x: 0.09, y: 0.4 }), 300);
+  assert.ok(!late || late.kind !== 'item', late && late.text);
+});
+
 /* ---------- v0.4: Piper voice ---------- */
 const os = require('os');
 const { PiperVoice, speakable } = require('../src/main/voice');
@@ -581,7 +649,7 @@ test('League client ranked: peak, last season and placements come through', () =
 });
 
 /* ---------- v0.14: one marker per enemy champion ---------- */
-const { ChampionTracker } = require('../src/core/champtracker');
+
 const ROSTER = ['Sett', 'Lillia', 'Lux', 'Kalista', 'Blitzcrank'];
 const det = (x, y, best, sure) => {               // detection whose icon looks most like `best`
   const costs = {}; for (const k of ROSTER) costs[k] = 0.8;

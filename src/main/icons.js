@@ -64,7 +64,7 @@ class Icons {
 
   async forTeams(st) {
     const load = async (list) => Promise.all(list.map(async (p) => ({ key: p.champKey, url: await this.champIcon(p.champKey) })));
-    return { enemies: await load(st.enemies), allies: await load(st.allies) };
+    return { enemies: await load(st.enemies), allies: await load(st.allies), me: st.me.champKey };
   }
 }
 

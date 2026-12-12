@@ -6,7 +6,11 @@ body.edit .panel { outline: 2px dashed #f5c542; cursor: move; }
 body.edit .panel.call.hidden, body.edit .panel.build.hidden { display: flex !important; }
 body.edit .panel.build.hidden { display: block !important; }
 
-.call { left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 10px 20px 10px 14px; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; white-space: nowrap; border-radius: 999px; animation: pop .2s cubic-bezier(.2,.9,.3,1.2); }
+.call { left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 10px 20px 10px 14px; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; white-space: nowrap; border-radius: 999px; transition: opacity 2.6s ease-in; }
+.call.enter { animation: pop .35s ease-out; }
+.call.fading { opacity: 0; }
+.call.cascade { pointer-events: none; animation: cascade 1.4s ease-in forwards; z-index: -1; }
+@keyframes cascade { from { opacity: .9; margin-top: 0; } to { opacity: 0; margin-top: 64px; } }
 .call::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 12px var(--accent); }
 .call { --accent: #6aa8ff; }
 .call.lvl-danger { --accent: #EF7B7B; }

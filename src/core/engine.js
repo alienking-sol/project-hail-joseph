@@ -24,7 +24,7 @@ class Engine {
     this.lastGameTime = 0;
   }
 
-  reset() { this.tracker.reset(); this.champs.reset(); this.sawCosts = false; this.coach = new Coach(this.settings.coach, this.feats); this.st = null; this.det = null; this.goldHist = []; this.waveHist = null; this.waves = null; this.laneVotes = null; this.buildCache = null; }
+  reset() { this.tracker.reset(); this.champs.reset(); this.sawCosts = false; this.coach = new Coach(this.settings.coach, this.feats); this.st = null; this.det = null; this.goldHist = []; this.waveHist = null; this.waves = null; this.laneVotes = null; this.buildCache = null; this.lastMe = null; }
 
   // Gold you're generating right now: change in (current gold + item value) over the last 60s
   _gpm(st) {
@@ -58,7 +58,7 @@ class Engine {
     if (det.notMinimap) return;
     const now = this.clock(wallNow);
     if (det.enemies.some((d) => d.costs)) this.sawCosts = true;
-    if (this.useChamps()) this.champs.update(det.enemies, now, det.allies);
+    if (this.useChamps()) this.champs.update(det.enemies, now, det.allies, det.enemyStacked);
     else this.tracker.update(det.enemies, now, det.allies);
     const myTeam = this.st ? this.st.myTeam : (this.settings.testTeam || 'ORDER');
     this.waves = this._smoothWaves(waveStates(det, myTeam));
@@ -132,12 +132,16 @@ class Engine {
     if (det) {
       const myTeam = st ? st.myTeam : (this.settings.testTeam || 'ORDER');
       const meDet = st && det.allies.find((a) => a.champ && a.champ === st.me.champKey);
+      if (meDet) this.lastMe = { x: meDet.x, y: meDet.y, t: now };
       mm = {
-        me: meDet ? { x: meDet.x, y: meDet.y, src: 'icon' } : det.camera ? { x: det.camera.x, y: det.camera.y, src: 'camera' } : null,
+        // your icon if we can read it (held for 3s through flicker); the camera box is only a rough fallback
+        me: meDet ? { x: meDet.x, y: meDet.y, src: 'icon' }
+          : this.lastMe && now - this.lastMe.t < 3 ? { x: this.lastMe.x, y: this.lastMe.y, src: 'icon' }
+            : det.camera ? { x: det.camera.x, y: det.camera.y, src: 'camera' } : null,
         waves: this.waves || waveStates(det, myTeam),
         visibleEnemies: (this.useChamps() ? this.champs : this.tracker).visible(),
         allies: det.allies || [],
-        ghosts: this.feats.lastSeenMarkers ? (this.useChamps() ? this.champs : this.tracker).ghosts(now, this.settings.ghostMaxAge || 45) : [],
+        ghosts: this.feats.lastSeenMarkers ? (this.useChamps() ? this.champs : this.tracker).ghosts(now, this.settings.ghostMaxAge || 45).filter((g) => !g.fountain) : [],
         camera: det.camera,
       };
     }

@@ -114,7 +114,11 @@ function apShareFromItems(items, idx) {
 
 function analyzeEnemies(enemies, champData, idx) {
   let adW = 0, apW = 0;
-  const out = { list: [], cc: 0, healers: 0, tanks: 0, assassins: 0, autos: 0 };
+  const out = { list: [], cc: 0, healers: 0, tanks: 0, assassins: 0, autos: 0, armor: 0, mr: 0, sustainItems: 0,
+    healerNames: [], tankNames: [], ccNames: [], assassinNames: [], fed: null };
+  const golds = enemies.map((e) => e.itemGold || 0);
+  const avgGold = golds.length ? golds.reduce((a, b) => a + b, 0) / golds.length : 0;
+  let fedScore = 0;
   for (const e of enemies) {
     const c = champData[e.champKey] || {};
     const tags = c.tags || [];
@@ -122,15 +126,29 @@ function analyzeEnemies(enemies, champData, idx) {
     let apShare = ENEMY_AP_OVERRIDE[e.champKey] != null ? ENEMY_AP_OVERRIDE[e.champKey] : info.magic / Math.max(1, info.attack + info.magic);
     const fromItems = apShareFromItems(e.items, idx);
     if (fromItems) apShare = apShare * (1 - 0.6 * fromItems.weight) + fromItems.share * 0.6 * fromItems.weight;
+    // what they've actually bought: resistances and sustain
+    for (const it of e.items || []) {
+      const d = idx.byId.get(it.itemID);
+      if (!d) continue;
+      const st = d.stats || {};
+      out.armor += st.FlatArmorMod || 0;
+      out.mr += st.FlatSpellBlockMod || 0;
+      if ((d.tags || []).some((t) => t === 'LifeSteal' || t === 'SpellVamp') && d.gold && d.gold.total >= 2000) out.sustainItems++;
+    }
     const isTank = tags[0] === 'Tank' || (tags.includes('Tank') && info.defense >= 7);
     const isSupport = tags[0] === 'Support' || e.role === 'UTILITY';
-    const w = isTank || isSupport ? 0.6 : 1;          // tanks/supports deal less of the damage
+    // fed: well ahead of their team in kills and items
+    const lead = (e.kills || 0) - (e.deaths || 0);
+    const fs = lead * 250 + ((e.itemGold || 0) - avgGold);
+    // fed carries deal much more of the damage
+    const w = (isTank || isSupport ? 0.6 : 1) * (fs > 1200 ? 1.6 : 1);
     apW += apShare * w; adW += (1 - apShare) * w;
-    if (HIGH_CC.has(e.champKey)) out.cc++;
-    if (HEALERS.has(e.champKey)) out.healers++;
-    if (isTank) out.tanks++;
-    if (tags[0] === 'Assassin') out.assassins++;
+    if (HIGH_CC.has(e.champKey)) { out.cc++; out.ccNames.push(e.champ); }
+    if (HEALERS.has(e.champKey)) { out.healers++; out.healerNames.push(e.champ); }
+    if (isTank) { out.tanks++; out.tankNames.push(e.champ); }
+    if (tags[0] === 'Assassin') { out.assassins++; out.assassinNames.push(e.champ); }
     if (tags.includes('Marksman') || ['Fiora', 'Jax', 'Yasuo', 'Yone', 'Tryndamere', 'MasterYi', 'Irelia', 'Belveth', 'Nilah', 'Kayle'].includes(e.champKey)) out.autos++;
+    if (fs > 1200 && fs > fedScore && !isSupport) { fedScore = fs; out.fed = { champ: e.champ, key: e.champKey, ap: apShare >= 0.5, assassin: tags[0] === 'Assassin' }; }
     out.list.push({ champ: e.champ, key: e.champKey, ap: apShare, tank: isTank });
   }
   const tot = adW + apW || 1;
@@ -138,6 +156,26 @@ function analyzeEnemies(enemies, champData, idx) {
   out.apPct = 100 - out.adPct;
   out.ccLevel = out.cc >= 4 ? 'High' : out.cc >= 2 ? 'Medium' : 'Low';
   return out;
+}
+
+const AP_CLASSES = new Set(['MAGE', 'AP_ASSASSIN', 'AP_BRUISER', 'AP_ONHIT', 'ENCHANTER']);
+const names = (list) => list.slice(0, 2).join(', ') + (list.length > 2 ? ` +${list.length - 2}` : '');
+
+// How much each situational need matters against this comp right now (0 = not at all, ~1 = clearly).
+// Recomputed from the live game: enemy champions, what they've bought, and who is fed.
+function needs(comp, cls) {
+  const resist = AP_CLASSES.has(cls) ? comp.mr : comp.armor;
+  const fed = comp.fed;
+  const n = {
+    antiheal: { score: comp.healers * 0.4 + comp.sustainItems * 0.35, why: comp.healers ? `anti-heal · ${names(comp.healerNames)}` : 'anti-heal · lifesteal items' },
+    tanks: { score: comp.tanks * 0.35 + resist / 140, why: resist >= 100 ? `vs ${Math.round(resist)} ${AP_CLASSES.has(cls) ? 'MR' : 'armor'} bought` : `vs ${names(comp.tankNames) || 'tanks'}` },
+    heavyAD: { score: (comp.adPct - 50) / 22 + (fed && !fed.ap ? 0.5 : 0), why: fed && !fed.ap ? `vs fed ${fed.champ}` : `vs ${comp.adPct}% AD` },
+    heavyAP: { score: (comp.apPct - 45) / 22 + (fed && fed.ap ? 0.5 : 0), why: fed && fed.ap ? `vs fed ${fed.champ}` : `vs ${comp.apPct}% AP` },
+    cc: { score: (comp.cc - 1) * 0.3, why: `vs CC · ${names(comp.ccNames)}` },
+    burst: { score: comp.assassins * 0.45 + (fed && fed.assassin ? 0.5 : 0), why: fed && fed.assassin ? `vs fed ${fed.champ}` : `vs ${names(comp.assassinNames)}` },
+    autos: { score: (comp.autos - 1) * 0.3, why: `vs ${comp.autos} auto-attackers` },
+  };
+  return n;
 }
 
 function buildFor(me, enemies, champData, itemJson) {
@@ -156,30 +194,31 @@ function buildFor(me, enemies, champData, itemJson) {
 
   // boots
   let boots = BOOTS[cls], bootsWhy = 'boots';
-  if (comp.ccLevel === 'High' || comp.apPct >= 62) { boots = "Mercury's Treads"; bootsWhy = comp.ccLevel === 'High' ? `vs ${comp.cc} CC champs` : `vs ${comp.apPct}% AP`; }
-  else if (comp.adPct >= 62 && comp.autos >= 2 && cls !== 'MAGE') { boots = 'Plated Steelcaps'; bootsWhy = `vs ${comp.autos} auto-attackers`; }
+  if (comp.ccLevel === 'High' || comp.apPct >= 60) { boots = "Mercury's Treads"; bootsWhy = comp.apPct >= 60 ? `vs ${comp.apPct}% AP` : `vs ${comp.cc} CC champs`; }
+  else if (comp.adPct >= 60 && comp.autos >= 2 && cls !== 'MAGE') { boots = 'Plated Steelcaps'; bootsWhy = `vs ${comp.autos} auto-attackers`; }
 
+  // situational needs, strongest first (only real ones)
+  const N = needs(comp, cls);
+  const sit = Object.entries(N)
+    .map(([k, v]) => ({ name: SITUATIONAL[k] && SITUATIONAL[k][cls], why: v.why, score: v.score }))
+    .filter((x) => x.name && x.score >= 0.5)
+    .sort((a, b) => b.score - a.score);
+
+  // core first item, boots, then interleave the comp's biggest needs with the rest of the core
   const core = CORE[cls] || [];
   add(core[0], 'core');
-  add(core[1], 'core');
-  if (cls !== 'ENCHANTER') add(boots, bootsWhy); else core.length && add(core[2], 'core');
-
-  // situational, most urgent first
-  const sit = [];
-  if (comp.healers >= 2) sit.push([SITUATIONAL.antiheal[cls], `anti-heal · ${comp.healers} healers`, comp.healers]);
-  if (comp.tanks >= 2) sit.push([SITUATIONAL.tanks[cls], `vs ${comp.tanks} tanks`, comp.tanks + 0.5]);
-  if (comp.adPct >= 65) sit.push([SITUATIONAL.heavyAD[cls], `vs ${comp.adPct}% AD`, (comp.adPct - 50) / 10]);
-  if (comp.apPct >= 60) sit.push([SITUATIONAL.heavyAP[cls], `vs ${comp.apPct}% AP`, (comp.apPct - 45) / 10]);
-  if (comp.ccLevel === 'High') sit.push([SITUATIONAL.cc[cls], `vs ${comp.cc} CC champs`, comp.cc - 1]);
-  if (comp.assassins >= 2) sit.push([SITUATIONAL.burst[cls], `vs ${comp.assassins} assassins`, comp.assassins + 0.5]);
-  if (comp.autos >= 3 && SITUATIONAL.autos[cls]) sit.push([SITUATIONAL.autos[cls], `vs ${comp.autos} auto-attackers`, comp.autos - 1]);
-  sit.sort((a, b) => b[2] - a[2]);
+  if (cls !== 'ENCHANTER') add(boots, bootsWhy);
+  const rest = core.slice(1);
+  let i = 0;
+  for (const x of sit) {
+    if (x.score >= 0.9 || i >= rest.length) add(x.name, x.why);       // strong need jumps ahead of the core item
+    else { add(rest[i++], 'core'); add(x.name, x.why); }
+  }
+  while (i < rest.length) add(rest[i++], 'core');
   if (cls === 'ENCHANTER') add(boots, bootsWhy);
-  for (const [name, why] of sit) add(name, why);
-  for (const name of core.slice(2)) add(name, 'core');
   for (const name of FILLER[cls] || []) add(name, 'flex');
 
-  return { cls, comp, boots, items: picks };
+  return { cls, comp, boots, items: picks, needs: sit.map((x) => ({ name: x.name, why: x.why, score: Math.round(x.score * 100) / 100 })) };
 }
 
-module.exports = { buildFor, analyzeEnemies, classOf, indexItems, HIGH_CC, HEALERS, CORE };
+module.exports = { needs, buildFor, analyzeEnemies, classOf, indexItems, HIGH_CC, HEALERS, CORE };

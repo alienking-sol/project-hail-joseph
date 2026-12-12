@@ -45,14 +45,20 @@ class GameLog {
         me: mm.me ? Object.assign(pt(mm.me), { src: mm.me.src }) : null,
         waves: Object.fromEntries(Object.entries(mm.waves || {}).map(([k, w]) => [k, { s: w.state, raw: w.raw, a: w.allyCount, e: w.enemyCount, clash: r2(w.clash) }])),
         visible: mm.visibleEnemies.map((v) => Object.assign(pt(v), { champ: v.champ, stacked: v.stacked || undefined })),
-        allies: (mm.allies || []).map(pt),
+        allies: (mm.allies || []).map((a) => Object.assign(pt(a), { champ: a.champ || undefined })),
         ghosts: mm.ghosts.map((g) => Object.assign(pt(g), { champ: g.champ, age: Math.round(g.age) })),
       } : null,
       notMinimap: rawDet && rawDet.notMinimap ? true : undefined,
       det: rawDet ? rawDet.enemies.map((e) => Object.assign(pt(e), { champ: e.champ, cost: e.matchCost, score: r2(e.score),
         costs: e.costs ? Object.fromEntries(Object.entries(e.costs).sort((a, b) => a[1] - b[1]).slice(0, 3)) : undefined })) : null,
+      stacked: rawDet && rawDet.enemyStacked && rawDet.enemyStacked.length ? rawDet.enemyStacked.map(pt) : undefined,
       call: s.call ? { kind: s.call.kind, text: s.call.text } : null,
     };
+    // every 10s: the item build and what it was based on, plus enemy items, so builds can be checked later
+    if (t % 10 === 0) {
+      if (s.build) line.build = { items: s.build.items.map((i) => i.name + (i.reason !== 'core' ? ` (${i.reason})` : '')), comp: { ad: s.build.comp.adPct, cc: s.build.comp.cc, heal: s.build.comp.healers, tanks: s.build.comp.tanks, fed: s.build.comp.fed && s.build.comp.fed.champ } };
+      line.enemyItems = Object.fromEntries((st.enemies || []).map((e) => [e.champKey, (e.items || []).map((i) => i.itemID)]));
+    }
     fs.appendFile(path.join(this.dir, 'state.jsonl'), JSON.stringify(line) + '\n', () => {});
   }
 

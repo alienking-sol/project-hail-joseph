@@ -158,7 +158,7 @@ function compute(data, settings) {
       cs: (opp.scores || {}).creepScore || 0, itemGold: itemGold(opp), items: itemsOf(opp),
     } : null,
     allies: allies.map((p) => ({ champ: p.championName, champKey: champKey(p), role: roleOf(p), isDead: p.isDead, respawn: p.respawnTimer, level: p.level })),
-    enemies: enemies.map((p) => ({ champ: p.championName, champKey: champKey(p), role: roleOf(p), isDead: p.isDead, respawn: p.respawnTimer, level: p.level, itemGold: itemGold(p), items: (p.items || []).map((i) => ({ itemID: i.itemID })) })),
+    enemies: enemies.map((p) => ({ champ: p.championName, champKey: champKey(p), role: roleOf(p), isDead: p.isDead, respawn: p.respawnTimer, level: p.level, itemGold: itemGold(p), kills: (p.scores || {}).kills || 0, deaths: (p.scores || {}).deaths || 0, items: (p.items || []).map((i) => ({ itemID: i.itemID })) })),
     enemyJungler: enemyJungler ? { champ: enemyJungler.championName, champKey: champKey(enemyJungler), isDead: enemyJungler.isDead, level: enemyJungler.level, cs: (enemyJungler.scores || {}).creepScore || 0 } : null,
     teamGoldDiff: allyGold - enemyGold,
     enemiesDead: enemies.filter((p) => p.isDead).length,

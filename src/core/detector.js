@@ -58,7 +58,7 @@
     return I[y1 * w + x1] - I[y0 * w + x1] - I[y1 * w + x0] + I[y0 * w + x0];
   }
 
-  function findRings(cls, n, val, o, minScore, maxOut) {
+  function findRings(cls, n, val, o, minScore, maxOut, nms) {
     const R = o.ringRadius, K = o.ringSamples;
     const offs = [];
     for (let k = 0; k < K; k++) {
@@ -90,7 +90,8 @@
     cands.sort((a, b) => b.score - a.score);
     const out = [];
     for (const c of cands) {
-      if (out.every((d) => (d.cx - c.cx) ** 2 + (d.cy - c.cy) ** 2 > R * R)) out.push(c);
+      const sep = nms || R;
+      if (out.every((d) => (d.cx - c.cx) ** 2 + (d.cy - c.cy) ** 2 > sep * sep)) out.push(c);
       if (out.length >= (maxOut || 5)) break; // at most 5 per team
     }
     return out;
@@ -211,14 +212,15 @@
     const n = o.size;
     const frame = borderDark(rgba, n);
     if (frame < (o.minBorderDark || 0.86)) {
-      return { notMinimap: true, frame, enemies: [], allies: [], enemyMinions: [], allyMinions: [], camera: null, cls: new Uint8Array(n * n) };
+      return { notMinimap: true, frame, enemies: [], enemyStacked: [], allies: [], enemyMinions: [], allyMinions: [], camera: null, cls: new Uint8Array(n * n) };
     }
     const cls = classify(rgba, n);
     const enemies = findRings(cls, n, RED, o);
     const allies = findRings(cls, n, BLUE, o);
     // faint rings (partly covered icons) aren't reported as champions, but their
     // insides must not be counted as minions either
-    const faint = findRings(cls, n, RED, o, 0.22, 12).concat(findRings(cls, n, BLUE, o, 0.22, 12));
+    const faintRed = findRings(cls, n, RED, o, 0.22, 12);
+    const faint = faintRed.concat(findRings(cls, n, BLUE, o, 0.22, 12));
     const champs = enemies.concat(allies, faint);
     const sm = o.staticMask || null;
     const enemyMinions = findDots(cls, n, RED, champs, o, sm);
@@ -226,6 +228,10 @@
     const norm = (c) => ({ x: c.cx / n, y: c.cy / n, score: c.score });
     return {
       enemies: enemies.map(norm),
+      // enemy icons partly hidden under another enemy icon (a stack): a weaker ring
+      // close beside a full one. Used to keep stacked champions from turning into ghosts.
+      enemyStacked: findRings(cls, n, RED, o, 0.3, 20, o.ringRadius * 0.5).filter((c) => !enemies.some((e) => (e.cx - c.cx) ** 2 + (e.cy - c.cy) ** 2 <= (o.ringRadius * 0.5) ** 2)
+        && enemies.some((e) => (e.cx - c.cx) ** 2 + (e.cy - c.cy) ** 2 <= (o.ringRadius * 1.6) ** 2)).map(norm),
       allies: allies.map(norm),
       enemyMinions: enemyMinions.map(norm),
       allyMinions: allyMinions.map(norm),

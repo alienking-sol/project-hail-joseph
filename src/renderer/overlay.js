@@ -61,25 +61,63 @@ function render(s) {
     csm.textContent = me.csPerMin.toFixed(1);
     csm.className = 'value' + (me.role === 'UTILITY' ? '' : me.csPerMin >= me.csTarget ? ' good' : me.csPerMin < me.csTarget - 1.5 ? ' bad' : '');
     $('s-cs').textContent = `${me.cs} CS`;
-    $('s-gpm').textContent = Math.round(me.gpmNow != null ? me.gpmNow : me.gpm);
+    // whole-game average (what the end screen and match history compare), with the last minute as the trend
+    $('s-gpm').textContent = Math.round(me.gpm);
+    $('s-gpm-now').textContent = me.gpmNow != null && st.gameTime >= 120
+      ? `last min ${Math.round(me.gpmNow)} ${me.gpmNow >= me.gpm * 1.05 ? '▲' : me.gpmNow <= me.gpm * 0.95 ? '▼' : '·'}` : 'game average';
     $('s-kda').textContent = `${me.kills}/${me.deaths}/${me.assists}`;
     $('s-kp').textContent = `KP ${Math.round(me.kp * 100)}%`;
   }
 
   renderBuild(s.build);
 
-  const callEl = $('call');
-  if (s.call) {
-    callEl.className = `panel call lvl-${s.call.level || 'info'}`;
-    callEl.querySelector('.tag').textContent = s.call.kind;
-    callEl.querySelector('.text').textContent = s.call.text;
-    const sc = style().panelScale;
-    if (layout && layout.panels.call && layout.panels.call.x != null) callEl.style.transform = `scale(${sc})`;
-    else callEl.style.transform = `translateX(-50%) scale(${sc})`;
-  } else if (!document.body.classList.contains('edit')) callEl.className = 'panel call hidden';
+  renderCall(s.call);
   for (const el of document.querySelectorAll('[data-panel]')) el.classList.toggle('off', !!el.dataset.off);
 
   drawMinimap(s);
+}
+
+/*
+ * Call banner: a new call fades in; the one it replaces slides down and fades out
+ * (cascade); when the coach has nothing new, the last call lingers and fades slowly.
+ */
+const FADE_MS = 2600;
+let shownCall = null, fadeTimer = null;
+function placeCall(el) {
+  const sc = style().panelScale;
+  if (layout && layout.panels.call && layout.panels.call.x != null) el.style.transform = `scale(${sc})`;
+  else el.style.transform = `translateX(-50%) scale(${sc})`;
+}
+function renderCall(call) {
+  const callEl = $('call');
+  if (document.body.classList.contains('edit')) { callEl.classList.remove('fading'); return; }
+  const key = call ? call.kind + '|' + call.text : null;
+  if (call) {
+    if (fadeTimer) { clearTimeout(fadeTimer); fadeTimer = null; }
+    if (key !== shownCall) {
+      if (shownCall && !callEl.classList.contains('hidden')) cascadeOut(callEl);
+      shownCall = key;
+      callEl.className = `panel call lvl-${call.level || 'info'}`;
+      callEl.querySelector('.tag').textContent = call.kind;
+      callEl.querySelector('.text').textContent = call.text;
+      void callEl.offsetWidth;                 // restart the fade-in
+      callEl.classList.add('enter');
+    }
+    callEl.classList.remove('fading');
+    placeCall(callEl);
+  } else if (shownCall && !fadeTimer) {
+    callEl.classList.add('fading');
+    fadeTimer = setTimeout(() => { callEl.className = 'panel call hidden'; shownCall = null; fadeTimer = null; }, FADE_MS);
+  }
+}
+function cascadeOut(el) {
+  const ghost = el.cloneNode(true);
+  ghost.removeAttribute('id'); ghost.removeAttribute('data-panel');
+  ghost.classList.remove('enter', 'fading');
+  ghost.classList.add('cascade');
+  ghost.style.left = el.style.left; ghost.style.top = el.style.top; ghost.style.transform = el.style.transform;
+  el.parentNode.insertBefore(ghost, el.nextSibling);
+  setTimeout(() => ghost.remove(), 1400);
 }
 
 function drawMinimap(s) {

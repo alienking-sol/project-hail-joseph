@@ -122,7 +122,12 @@ function wireLiveClient() {
     if (itemJson) engine.setGameData({ champData, itemJson });
     else if (process.env.HJ_DD_FIXTURE) engine.setGameData(require(process.env.HJ_DD_FIXTURE)); // dev only
   });
-  live.on('data', (data) => { engine.onLiveData(data); engine.markLiveDataTime(now()); });
+  let wasAlive = null;
+  live.on('data', (data) => {
+    engine.onLiveData(data); engine.markLiveDataTime(now());
+    const alive = !!(engine.st && !engine.st.me.isDead);
+    if (alive !== wasAlive && capture) { wasAlive = alive; capture.webContents.send('capture:self', { alive }); }
+  });
   live.on('gameend', () => {
     // the client adds the finished match to your history a minute or so after the game
     setTimeout(() => { if (control && !control.isDestroyed()) control.webContents.send('profile:changed'); }, 90000);
