@@ -23,7 +23,7 @@
     callFade: 2.6,         // fade-out length (s)
     callCascade: true,     // the replaced call slides down and fades
     callBudget: 6,         // most calls in any 5 minutes
-    kJungle: true, kLaning: true, kObjectives: true, kFights: true,   // which kinds of calls
+    kJungle: true, kLaning: true, kObjectives: true, kFights: true, kJunglePlan: true,   // which kinds of calls
     // stats panel
     statsCsm: true, statsGpm: true, statsKda: true,
     gpmMode: 'avg',        // avg (whole game) | recent (last minute)
@@ -34,7 +34,7 @@
     panelOpacity: [0.3, 1], panelScale: [0.75, 1.5], markerOpacity: [0.3, 1], markerSize: [0.6, 1.8], markerFade: [10, 120],
     callScale: [0.75, 1.6], callSeconds: [3, 12], callFade: [0, 5], callBudget: [3, 8], buildCount: [3, 6],
   };
-  const BOOLS = ['callCascade', 'kJungle', 'kLaning', 'kObjectives', 'kFights', 'statsCsm', 'statsGpm', 'statsKda', 'buildReasons', 'buildComp'];
+  const BOOLS = ['callCascade', 'kJungle', 'kLaning', 'kObjectives', 'kFights', 'kJunglePlan', 'statsCsm', 'statsGpm', 'statsKda', 'buildReasons', 'buildComp'];
   const SWATCHES = ['#F2B65A', '#FFE45C', '#FFFFFF', '#B7F171', '#7CF0A0', '#FFF3C4', '#E8C9FF'];
 
   function hexToRgb(hex) {

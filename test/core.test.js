@@ -88,7 +88,7 @@ test('coach: jungler spotted far away → push window, then quiet', () => {
   const far = { me: { x: 0.09, y: 0.3 }, waves: {}, visibleEnemies: [{ x: 0.85, y: 0.7, champ: 'Khazix' }], ghosts: [] };
   const c = coach.evaluate(st, far, 100);
   assert.strictEqual(c.kind, 'spotted');
-  assert.match(c.text, /Kha'Zix spotted/);
+  assert.match(c.text, /Kha'Zix shown .* top is safe: push and plate/);
   assert.ok(!coach.evaluate(st, far, 110) || coach.evaluate(st, far, 110).kind === 'spotted'); // no new call within gap
 });
 
@@ -244,7 +244,7 @@ test('coach: wave crashed + gold → back now', () => {
   const mm = { me: { x: 0.09, y: 0.2 }, waves: { TOP: { state: 'crashing', clash: 0.7 } }, visibleEnemies: [{ x: 0.5, y: 0.5, champ: 'Khazix' }], ghosts: [] };
   const c = new Coach().evaluate(st, mm, 100);
   assert.strictEqual(c.kind, 'back');
-  assert.match(c.text, /recall window/);
+  assert.match(c.text, /recall now/);
 });
 
 test('coach: lane opponent seen in base → crash and back', () => {
@@ -255,15 +255,12 @@ test('coach: lane opponent seen in base → crash and back', () => {
   assert.match(c.text, /Darius backed/);
 });
 
-test('coach: opponent hits 6 first → one warning only', () => {
+test('coach: enemy power spikes are never announced (Riot/Overwolf policy)', () => {
   const coach = new Coach();
   const st = stats.compute(game({ time: 500, opp: { level: 6 } }));
   st.me.level = 5;
   const c = coach.evaluate(st, null, 100);
-  assert.strictEqual(c.kind, 'spike');
-  assert.match(c.text, /hit 6 first/);
-  const later = coach.evaluate(st, null, 200);
-  assert.ok(!later || later.kind !== 'spike');
+  assert.ok(!c || !/hit 6 first/.test(c.text), c && c.text);
 });
 
 test('coach: no "ahead — freeze" when behind in CS but up a level', () => {
@@ -332,7 +329,7 @@ test('coach: deep in a side lane with 3+ enemies missing after laning', () => {
   const mm = { me: { x: 0.4, y: 0.08 }, waves: {}, visibleEnemies: [{ champ: 'Kaisa', x: 0.9, y: 0.9 }], ghosts: [], allies: [] };
   const c = new Coach().evaluate(st, mm, 100);
   assert.strictEqual(c.kind, 'missing');
-  assert.match(c.text, /4 enemies missing — you're deep top/);
+  assert.match(c.text, /4 enemies missing, you're deep top — back off/);
 });
 
 test('coach: Kayle level 6/11/16 milestones replace the generic level call', () => {
@@ -360,21 +357,21 @@ test('jungle: enemy laner pushed up + their jungler shown far → gank window', 
   const st = stats.compute(game({ time: 400 })); st.me.role = 'JUNGLE'; st.me.lane = null; st.phase = 'laning';
   const mm = { me: { x: 0.25, y: 0.5 }, waves: { TOP: { state: 'pushed' } }, allies: [], ghosts: [],
     visibleEnemies: [{ champ: 'Darius', x: 0.08, y: 0.5 }, { champ: 'Khazix', x: 0.9, y: 0.85 }] };
-  const c = noOnce(new Coach(), 'matchup').evaluate(st, mm, 100);
+  const c = noOnce(new Coach(), 'matchup', 'obj:grubs@480', 'jg-plan').evaluate(st, mm, 100);
   assert.strictEqual(c.kind, 'gank');
-  assert.match(c.text, /Darius pushed up top, Kha'Zix shown .* — gank window/);
+  assert.match(c.text, /Darius pushed up top, Kha'Zix shown .* — gank top now/);
   // their jungler unseen → no gank call (could be waiting there)
   const mm2 = Object.assign({}, mm, { visibleEnemies: [mm.visibleEnemies[0]] });
-  const c2 = noOnce(new Coach(), 'matchup').evaluate(st, mm2, 100);
+  const c2 = noOnce(new Coach(), 'matchup', 'obj:grubs@480', 'jg-plan').evaluate(st, mm2, 100);
   assert.ok(!c2 || c2.kind !== 'gank');
 });
 
 test('jungle: their jungler shown top while you are at Dragon → Dragon window', () => {
   const st = stats.compute(game({ time: 400 })); st.me.role = 'JUNGLE'; st.me.lane = null; st.phase = 'laning';
   const mm = { me: { x: 0.65, y: 0.68 }, waves: {}, allies: [], ghosts: [], visibleEnemies: [{ champ: 'Khazix', x: 0.3, y: 0.2 }] };
-  const c = noOnce(new Coach(), 'matchup').evaluate(st, mm, 100);
+  const c = noOnce(new Coach(), 'matchup', 'obj:grubs@480', 'jg-plan').evaluate(st, mm, 100);
   assert.strictEqual(c.kind, 'jgobj');
-  assert.match(c.text, /Dragon window/);
+  assert.match(c.text, /start Dragon now/);
 });
 
 test('mid: wave crashed + bot laner pushed up → roam window', () => {
@@ -383,7 +380,7 @@ test('mid: wave crashed + bot laner pushed up → roam window', () => {
     visibleEnemies: [{ champ: 'Kaisa', x: 0.5, y: 0.92 }, { champ: 'Khazix', x: 0.2, y: 0.2 }] };
   const c = noOnce(new Coach(), 'matchup').evaluate(st, mm, 100);
   assert.strictEqual(c.kind, 'roam');
-  assert.match(c.text, /Kai'Sa pushed up bot — roam window/);
+  assert.match(c.text, /Kai'Sa pushed up bot — roam bot/);
 });
 
 test('support: shopping in base without a control ward', () => {
@@ -406,10 +403,10 @@ test('item spikes follow the class: a marksman\'s first item is not called, the 
   assert.deepStrictEqual(K.itemSpikeCounts('Kayle', dd.champData).length > 0, true);
 });
 
-test('enemy level 6 uses the champion note', () => {
-  const st = stats.compute(game({ time: 300, opp: { level: 6 } })); st.me.level = 5;
-  const c = noOnce(new Coach(), 'matchup').evaluate(st, null, 100);
-  assert.strictEqual(c.text, 'Darius hit 6 first — the dunk executes at low HP, 5 stacks is his all-in');
+test('your own level 6 uses your champion note', () => {
+  const st = stats.compute(game({ time: 400 })); st.me.level = 6; st.opp.level = 6;
+  const c = noOnce(new Coach(), 'matchup', 'firstclear', 'obj:grubs@480').evaluate(st, null, 100);
+  assert.match(c.text, /^Level 6 — you're ranged now/);
 });
 
 test('champion notes: every entry is well-formed', () => {
@@ -430,7 +427,7 @@ test('teamfight: fight forming with a numbers advantage', () => {
     visibleEnemies: [{ champ: 'Darius', x: 0.6, y: 0.4 }, { champ: 'Fizz', x: 0.62, y: 0.42 }, { champ: 'Khazix', x: 0.6, y: 0.45 }] };
   const c = noOnce(new Coach(), 'matchup').evaluate(st, mm, 100);
   assert.strictEqual(c.kind, 'fight');
-  assert.match(c.text, /Fight forming: 5v4, 30s before they're back — numbers advantage/);
+  assert.match(c.text, /Fight forming: 5v4 for 30s — take the fight/);
 });
 
 test('teamfight: lost fight warning', () => {
@@ -502,7 +499,7 @@ test('coach: cannon call says "in lane now" when you are standing in it', () => 
   coach.prevJgAge = 0;
   const c = coach.evaluate(st, mm, 100);
   assert.strictEqual(c.kind, 'cannon');
-  assert.match(c.text, /in lane now/);
+  assert.match(c.text, /^Cannon wave in lane — crash it, then recall$/);
 });
 
 test('detector: red in a single champion portrait is not a hidden stacked icon (Garen, 6:08)', () => {
@@ -604,7 +601,7 @@ test('game 6 fixes: an enemy about to respawn does not count toward a "dead for"
   st.objectives = {};
   const c = noOnce(new Coach(), 'matchup').evaluate(st, { me: { x: 0.67, y: 0.92, src: 'icon' }, waves: {}, visibleEnemies: [], ghosts: [], allies: [] }, 100);
   assert.strictEqual(c.kind, 'take');
-  assert.match(c.text, /^3 enemies dead for 25s/);
+  assert.match(c.text, /^3 enemies dead 25s/);
 });
 
 test('game 6 fixes: your lane opponent standing next to you is not a fight', () => {
@@ -613,6 +610,44 @@ test('game 6 fixes: your lane opponent standing next to you is not a fight', () 
   const coach = noOnce(new Coach(), 'matchup', 'firstclear'); coach.spikes = new Set(['L2', 'L3', 'L6', 'L11']);
   coach.evaluate(st, mm, 100);
   assert.ok(!coach.debug.some((d) => d.endsWith(':fighting')), coach.debug.join(' '));
+});
+
+/* ---------- v0.26: jungle coaching, role detection ---------- */
+const jungleMod = require('../src/core/jungle');
+const mkJg = (team, me, allies, enemies) => ({ myTeam: team, me: { role: 'JUNGLE', champKey: me, champ: me },
+  allies: allies.map(([c, r]) => ({ champKey: c, champ: c, role: r })), enemies: enemies.map(([c, r]) => ({ champKey: c, champ: c, role: r })),
+  enemyJungler: { champKey: enemies.find((e) => e[1] === 'JUNGLE')[0], champ: enemies.find((e) => e[1] === 'JUNGLE')[0] } });
+
+test('jungle plan: the Zac game (blue side) — start Blue, finish bot into Jhin/Miss Fortune', () => {
+  const p = jungleMod.makePlan(mkJg('ORDER', 'Zac', [['Neeko', 'TOP'], ['Ryze', 'MIDDLE'], ['Xayah', 'BOTTOM'], ['Pantheon', 'UTILITY']],
+    [['Mordekaiser', 'TOP'], ['Ezreal', 'JUNGLE'], ['Yone', 'MIDDLE'], ['Jhin', 'BOTTOM'], ['MissFortune', 'UTILITY']]));
+  assert.strictEqual(p.route, 'FC-B'); assert.strictEqual(p.finish, 'bot'); assert.strictEqual(p.startCamp, 'blue');
+  assert.match(p.text, /^Start Blue, full clear, finish bot — bot has setup into Jhin\/MissFortune/);
+});
+
+test('jungle plan: red side mirrors — finishing bot means starting Red (red side\'s red buff is top side)', () => {
+  const p = jungleMod.makePlan(mkJg('CHAOS', 'Zac', [['Neeko', 'TOP'], ['Ryze', 'MIDDLE'], ['Xayah', 'BOTTOM'], ['Pantheon', 'UTILITY']],
+    [['Mordekaiser', 'TOP'], ['Ezreal', 'JUNGLE'], ['Yone', 'MIDDLE'], ['Jhin', 'BOTTOM'], ['MissFortune', 'UTILITY']]));
+  assert.strictEqual(p.finish, 'bot'); assert.strictEqual(p.startCamp, 'red'); assert.strictEqual(p.route, 'FC-R');
+});
+
+test('jungle plan: a level-3 ganker with a gankable lane takes three camps; a duelist warns of invades', () => {
+  const g = jungleMod.makePlan(mkJg('ORDER', 'LeeSin', [['Garen', 'TOP'], ['Ahri', 'MIDDLE'], ['Ashe', 'BOTTOM'], ['Leona', 'UTILITY']],
+    [['Darius', 'TOP'], ['Olaf', 'JUNGLE'], ['Zed', 'MIDDLE'], ['Jhin', 'BOTTOM'], ['Sona', 'UTILITY']]));
+  assert.ok(g.threeCamp, g.text);
+  const t = jungleMod.makePlan(mkJg('ORDER', 'Sejuani', [['Garen', 'TOP'], ['Ahri', 'MIDDLE'], ['Ashe', 'BOTTOM'], ['Leona', 'UTILITY']],
+    [['Darius', 'TOP'], ['Olaf', 'JUNGLE'], ['Zed', 'MIDDLE'], ['Jhin', 'BOTTOM'], ['Sona', 'UTILITY']]));
+  assert.ok(t.invadeThreat); assert.match(t.text, /Olaf can invade/);
+});
+
+test('role detection: Smite or a support item decide the role when position is empty', () => {
+  const g = game({ time: 300 });
+  const me = g.allPlayers.find((p) => p.riotId === g.activePlayer.riotId);
+  me.position = ''; me.summonerSpells = { summonerSpellOne: { displayName: 'Smite' }, summonerSpellTwo: { displayName: 'Flash' } };
+  let st = stats.compute(g); assert.strictEqual(st.me.role, 'JUNGLE'); assert.strictEqual(st.me.roleSrc, 'smite');
+  me.summonerSpells = { summonerSpellOne: { displayName: 'Flash' }, summonerSpellTwo: { displayName: 'Ignite' } };
+  me.items = [{ itemID: 3865, displayName: 'World Atlas' }];
+  st = stats.compute(g); assert.strictEqual(st.me.role, 'UTILITY'); assert.strictEqual(st.me.roleSrc, 'support item');
 });
 
 /* ---------- v0.4: Piper voice ---------- */

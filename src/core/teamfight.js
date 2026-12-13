@@ -61,14 +61,14 @@ function teamfightCalls(ctx) {
     const eBack = deadE.length ? Math.min(...deadE.map((e) => e.respawn || 0)) : 0;
     const aBack = deadA.length ? Math.min(...deadA.map((a) => a.respawn || 0)) : 0;
     // a numbers edge only counts if it lasts long enough to fight with (8s+)
-    if (diff >= 1 && eBack >= 8) { text = `${at}: ${aAlive.length}v${eAlive.length}, ${Math.round(Math.min(...deadE.map((e) => e.respawn || 0)))}s before they're back — numbers advantage`; level = 'go'; }
-    else if (diff <= -1 && aBack >= 8) { text = `${at}: ${aAlive.length}v${eAlive.length} for ${Math.round(Math.min(...deadA.map((a) => a.respawn || 0)))}s — numbers disadvantage`; level = 'warn'; }
+    if (diff >= 1 && eBack >= 8) { text = `${at}: ${aAlive.length}v${eAlive.length} for ${Math.round(eBack)}s — take the fight`; level = 'go'; }
+    else if (diff <= -1 && aBack >= 8) { text = `${at}: ${aAlive.length}v${eAlive.length} for ${Math.round(aBack)}s — back off and wait`; level = 'warn'; }
     else if (Math.abs(st.teamGoldDiff || 0) >= 2500) {
       const ahead = st.teamGoldDiff > 0;
-      text = `${at}: your team is ${k(st.teamGoldDiff)} gold ${ahead ? 'ahead — the 5v5 favours you' : 'behind — the 5v5 favours them'}`;
+      text = `${at}: your team is ${k(st.teamGoldDiff)} gold ${ahead ? 'ahead — take the fight' : 'behind — don\'t take it 5v5'}`;
       level = ahead ? 'go' : 'warn';
-    } else if (fed && !fed.isDead && !shown(fed)) { text = `${at}: fed ${fed.champ} isn't shown — expect a flank`; level = 'warn'; }
-    else if (missingEngager) { text = `${at}: ${missingEngager.champ} isn't shown — watch for the engage`; level = 'warn'; }
+    } else if (fed && !fed.isDead && !shown(fed)) { text = `${at}: fed ${fed.champ} not shown — wait for them to show, or fight near your team`; level = 'warn'; }
+    else if (missingEngager) { text = `${at}: ${missingEngager.champ} not shown — stay grouped, don't face-check`; level = 'warn'; }
     if (text) out.push({ kind: 'fight', priority: 83, text, level });
   }
 
@@ -77,10 +77,10 @@ function teamfightCalls(ctx) {
     const deadA = allies.filter((a) => a.isDead), deadE = enemies.filter((e) => e.isDead);
     if (deadA.length >= 3 && deadA.length - deadE.length >= 2) {
       const back = Math.round(Math.min(...deadA.map((a) => a.respawn || 0)));
-      if (back >= 12) out.push({ kind: 'lostfight', priority: 86, text: `${deadA.length} of your team dead for ${back}s — towers and objectives are exposed, fights favour them`, level: 'danger' });
+      if (back >= 12) out.push({ kind: 'lostfight', priority: 86, text: `${deadA.length} of your team dead ${back}s — give the objective, defend towers`, level: 'danger' });
     }
     if (fed && fed.isDead && (fed.respawn || 0) >= 15 && deadE.length < 2) {
-      out.push({ kind: 'carrydead', priority: 80, text: `Fed ${fed.champ} dead for ${Math.round(fed.respawn)}s — fight window`, level: 'go' });
+      out.push({ kind: 'carrydead', priority: 80, text: `Fed ${fed.champ} dead ${Math.round(fed.respawn)}s — force a fight or objective now`, level: 'go' });
     }
   }
   return out;

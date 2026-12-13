@@ -112,35 +112,44 @@
 
       <section class="ov-card">
         <div class="ov-set">
-          <h2 class="h2">Coach calls</h2>
-          <div class="group">
-            <label class="row"><span><b>Coaching calls</b><small>Calls point out windows the game data shows and leave the decision to you</small></span><input type="checkbox" class="switch" id="calls"></label>
-            <label class="row"><span><b>Show the call banner</b><small>Off: calls are only spoken (if voice is on)</small></span><input type="checkbox" class="switch" id="v-call"></label>
-
-            <label class="row"><span><b>Most calls per 5 minutes</b><small>Urgent jungler warnings always get through</small></span><span class="range"><input type="range" data-k="callBudget" min="3" max="8" step="1"><output></output></span></label>
-            <label class="row"><span><b>On screen for</b></span><span class="range"><input type="range" data-k="callSeconds" min="3" max="12" step="1"><output></output></span></label>
-            <label class="row"><span><b>Fade-out</b></span><span class="range"><input type="range" data-k="callFade" min="0" max="5" step="0.2"><output></output></span></label>
-            <label class="row"><span><b>Cascade</b><small>The replaced call slides down as the new one appears</small></span><input type="checkbox" class="switch" data-k="callCascade"></label>
-            <label class="row"><span><b>Banner size</b></span><span class="range"><input type="range" data-k="callScale" min="0.75" max="1.6" step="0.05"><output></output></span></label>
-          </div>
-          <h3 class="h3">What to call</h3>
-          <p class="h3-note">Switch off any kind you don’t want. Preview shows an example of each kind in the banner on the right.</p>
-          <div class="group kinds">
+          <div class="sec-head"><h2 class="h2">Coach calls</h2><label class="sec-switch"><span class="sec-state" data-for="calls"></span><input type="checkbox" class="switch" id="calls" aria-label="Coaching calls"></label></div>
+          <p class="sec-note">Spoken and on-screen calls during the game. Everything in this section only applies while this is on.</p>
+          <div class="dep" data-dep="calls">
+            <h3 class="h3">What to call</h3>
+            <p class="h3-note">Pick the kinds of call you want. Preview shows an example in the banner on the right.</p>
+            <div class="group kinds">
             <div class="row static kind" data-kind="kJungle">
-              <span><b>Jungler</b><small>Where the enemy jungler is: near you, spotted far away, unseen while you’re pushed up, gank windows</small><span class="eg">“Kha'Zix near you”</span></span>
+              <span><b>Jungler</b><small>Where the enemy jungler is: near you, spotted far away, unseen while you’re pushed up, gank windows</small><span class="eg">“Kha'Zix near you — back off”</span></span>
               <span class="kind-actions"><button class="btn ghost sm" data-play="kJungle" aria-label="Preview an example call">Preview</button><input type="checkbox" class="switch" data-k="kJungle" aria-label="Jungler calls"></span>
             </div>
             <div class="row static kind" data-kind="kLaning">
-              <span><b>Laning and recalls</b><small>Recall windows, cannon waves, freezes, level-ups and item spikes in your lane</small><span class="eg">“Wave crashed — recall window (1,350g)”</span></span>
+              <span><b>Laning and recalls</b><small>Recall windows, cannon waves, freezes, level-ups and your item spikes</small><span class="eg">“Wave crashed, 1,350g — recall now”</span></span>
               <span class="kind-actions"><button class="btn ghost sm" data-play="kLaning" aria-label="Preview an example call">Preview</button><input type="checkbox" class="switch" data-k="kLaning" aria-label="Laning and recalls calls"></span>
             </div>
             <div class="row static kind" data-kind="kObjectives">
-              <span><b>Objectives</b><small>A minute before Dragon, Voidgrubs, Herald and Baron spawn</small><span class="eg">“Voidgrubs in 1:10 — slow push now for lane priority”</span></span>
+              <span><b>Objectives</b><small>A minute before Dragon, Voidgrubs, Herald and Baron spawn</small><span class="eg">“Voidgrubs in 1:10 — shove your wave so you’re there first, or crash and recall”</span></span>
               <span class="kind-actions"><button class="btn ghost sm" data-play="kObjectives" aria-label="Preview an example call">Preview</button><input type="checkbox" class="switch" data-k="kObjectives" aria-label="Objectives calls"></span>
             </div>
             <div class="row static kind" data-kind="kFights">
-              <span><b>Teamfights</b><small>Numbers, gold and missing threats when a fight is forming; Baron, Elder and aces</small><span class="eg">“Fight forming: 5v4 — numbers advantage”</span></span>
+              <span><b>Teamfights</b><small>Numbers, gold and missing threats when a fight is forming; Baron, Elder and aces</small><span class="eg">“Fight forming: 5v4 for 18s — take the fight”</span></span>
               <span class="kind-actions"><button class="btn ghost sm" data-play="kFights" aria-label="Preview an example call">Preview</button><input type="checkbox" class="switch" data-k="kFights" aria-label="Teamfights calls"></span>
+            </div>
+            <div class="row static kind" data-kind="kJunglePlan">
+              <span><b>Jungle plan</b><small>When you play jungle: your first-clear route from both team comps, the scuttle decision, pace checks, gank and objective windows</small><span class="eg">“Start Blue, full clear, finish bot — bot has setup into Jhin/Miss Fortune”</span></span>
+              <span class="kind-actions"><button class="btn ghost sm" data-play="kJunglePlan" aria-label="Preview an example call">Preview</button><input type="checkbox" class="switch" data-k="kJunglePlan" aria-label="Jungle plan calls"></span>
+            </div>
+            </div>
+            <h3 class="h3">How often</h3>
+            <div class="group">
+              <label class="row"><span><b>Most calls per 5 minutes</b><small>Urgent “jungler near you” warnings always get through</small></span><span class="range"><input type="range" data-k="callBudget" min="3" max="8" step="1"><output></output></span></label>
+            </div>
+            <div class="sub-head"><h3 class="h3">Call banner</h3><label class="sec-switch"><span class="sec-state" data-for="v-call"></span><input type="checkbox" class="switch" id="v-call" aria-label="Show the call banner"></label></div>
+            <p class="h3-note">The on-screen banner. Off: calls are only spoken (if voice is on).</p>
+            <div class="group dep" data-dep="v-call">
+              <label class="row"><span><b>On screen for</b></span><span class="range"><input type="range" data-k="callSeconds" min="3" max="12" step="1"><output></output></span></label>
+              <label class="row"><span><b>Fade-out</b></span><span class="range"><input type="range" data-k="callFade" min="0" max="5" step="0.2"><output></output></span></label>
+              <label class="row"><span><b>Cascade</b><small>The replaced call slides down as the new one appears</small></span><input type="checkbox" class="switch" data-k="callCascade"></label>
+              <label class="row"><span><b>Banner size</b></span><span class="range"><input type="range" data-k="callScale" min="0.75" max="1.6" step="0.05"><output></output></span></label>
             </div>
           </div>
         </div>
@@ -152,9 +161,9 @@
 
       <section class="ov-card">
         <div class="ov-set">
-          <h2 class="h2">Stats</h2>
-          <div class="group">
-            <label class="row"><span><b>Show the stats panel</b></span><input type="checkbox" class="switch" id="v-stats"></label>
+          <div class="sec-head"><h2 class="h2">Stats</h2><label class="sec-switch"><span class="sec-state" data-for="v-stats"></span><input type="checkbox" class="switch" id="v-stats" aria-label="Show the stats panel"></label></div>
+          <p class="sec-note">CS, gold and KDA tiles on the overlay.</p>
+          <div class="group dep" data-dep="v-stats">
             <div class="row static"><span><b>Tiles</b></span><span class="chips">
               <label class="chip"><input type="checkbox" data-k="statsCsm"><span>CS / min</span></label>
               <label class="chip"><input type="checkbox" data-k="statsGpm"><span>Gold / min</span></label>
@@ -168,9 +177,9 @@
 
       <section class="ov-card">
         <div class="ov-set">
-          <h2 class="h2">Item build</h2>
-          <div class="group">
-            <label class="row"><span><b>Show the item build</b><small>Picked against the enemy comp, what they've bought and who's fed</small></span><input type="checkbox" class="switch" id="v-build"></label>
+          <div class="sec-head"><h2 class="h2">Item build</h2><label class="sec-switch"><span class="sec-state" data-for="v-build"></span><input type="checkbox" class="switch" id="v-build" aria-label="Show the item build"></label></div>
+          <p class="sec-note">Picked against the enemy comp, what they’ve bought and who’s fed.</p>
+          <div class="group dep" data-dep="v-build">
             <label class="row"><span><b>Items shown</b></span><span class="range"><input type="range" data-k="buildCount" min="3" max="6" step="1"><output></output></span></label>
             <label class="row"><span><b>Reasons under items</b><small>Like “anti-heal” or “vs fed Katarina”</small></span><input type="checkbox" class="switch" data-k="buildReasons"></label>
             <label class="row"><span><b>Damage split bar</b><small>Enemy AD / AP share, crowd control and healers</small></span><input type="checkbox" class="switch" data-k="buildComp"></label>
@@ -181,9 +190,9 @@
 
       <section class="ov-card">
         <div class="ov-set">
-          <h2 class="h2">Minimap markers</h2>
-          <div class="group">
-            <label class="row"><span><b>Enemy last-seen markers</b><small>Where each enemy was last seen</small></span><input type="checkbox" class="switch" id="ghosts"></label>
+          <div class="sec-head"><h2 class="h2">Minimap markers</h2><label class="sec-switch"><span class="sec-state" data-for="ghosts"></span><input type="checkbox" class="switch" id="ghosts" aria-label="Enemy last-seen markers"></label></div>
+          <p class="sec-note">Where each enemy was last seen, drawn on your minimap.</p>
+          <div class="group dep" data-dep="ghosts">
             <div class="row static"><span><b>Colour</b><small id="color-msg">Reds and blues are blocked so markers are never mistaken for champion icons</small></span><span class="swatches" id="sw-marker"></span></div>
             <label class="row"><span><b>Opacity</b></span><span class="range"><input type="range" data-k="markerOpacity" min="0.3" max="1" step="0.05"><output></output></span></label>
             <label class="row"><span><b>Size</b></span><span class="range"><input type="range" data-k="markerSize" min="0.6" max="1.8" step="0.05"><output></output></span></label>

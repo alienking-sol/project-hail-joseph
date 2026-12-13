@@ -34,10 +34,29 @@ function hasSmite(p) {
   return [s.summonerSpellOne, s.summonerSpellTwo].some((x) => x && /smite/i.test(x.displayName || x.rawDisplayName || ''));
 }
 
-function roleOf(p) {
-  if (p.position) return p.position;
-  if (hasSmite(p)) return 'JUNGLE';
-  return '';
+// Role, in the order the research recommends (26.x): Live Client position → Smite (role-locked
+// to jungle since 25.09) → jungle pet → support quest item (World Atlas line) → mid-quest boots.
+// Lane dwell on the minimap is the last resort (engine.learnedLane), then elimination.
+const K = require('./knowledge');
+function roleSource(p) {
+  if (p.position) return ['position', p.position];
+  if (hasSmite(p)) return ['smite', 'JUNGLE'];
+  const items = p.items || [];
+  if (items.some((i) => K.JUNGLE_PETS.has(i.itemID))) return ['jungle pet', 'JUNGLE'];
+  if (items.some((i) => K.SUPPORT_ITEM_NAMES.test(i.displayName || ''))) return ['support item', 'UTILITY'];
+  if (items.some((i) => K.MID_QUEST_BOOTS.test(i.displayName || ''))) return ['mid quest boots', 'MIDDLE'];
+  return ['', ''];
+}
+function roleOf(p) { return roleSource(p)[1]; }
+// When some roles are unknown, a team's missing roles can be filled by elimination
+function fillByElimination(players) {
+  const all = ['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY'];
+  const known = players.map(roleOf);
+  const missing = all.filter((r) => !known.includes(r));
+  const unknown = known.map((r, i) => (r ? -1 : i)).filter((i) => i >= 0);
+  const out = known.slice();
+  if (missing.length === 1 && unknown.length === 1) out[unknown[0]] = missing[0];
+  return out;
 }
 
 const ROLE_TO_LANE = { TOP: 'TOP', MIDDLE: 'MID', BOTTOM: 'BOT', UTILITY: 'BOT', JUNGLE: null, '': null };
@@ -121,7 +140,10 @@ function compute(data, settings) {
   const myTeam = me.team;
   const allies = players.filter((p) => p.team === myTeam);
   const enemies = players.filter((p) => p.team !== myTeam);
-  const role = roleOf(me);
+  const myTeamPlayers = players.filter((p) => p.team === myTeam);
+  const myIdx = myTeamPlayers.indexOf(me);
+  let [roleSrc, role] = roleSource(me);
+  if (!role && myIdx >= 0) { role = fillByElimination(myTeamPlayers)[myIdx]; if (role) roleSrc = 'elimination'; }
   const opp = role ? enemies.find((p) => roleOf(p) === role) : null;
 
   const sc = me.scores || {};
@@ -142,7 +164,8 @@ function compute(data, settings) {
     gameTime: t,
     myTeam,
     me: {
-      name: myName, champ: me.championName, champKey: champKey(me), skinID: me.skinID || 0, role, lane: ROLE_TO_LANE[role] || null,
+      name: myName, champ: me.championName, champKey: champKey(me), skinID: me.skinID || 0, role, roleSrc, lane: ROLE_TO_LANE[role] || null,
+      spells: [((me.summonerSpells || {}).summonerSpellOne || {}).displayName, ((me.summonerSpells || {}).summonerSpellTwo || {}).displayName].filter(Boolean),
       level: me.level, isDead: me.isDead, respawn: me.respawnTimer,
       hpPct: cstats.maxHealth ? cstats.currentHealth / cstats.maxHealth : 1,
       gold, earned, gpm: earned / min, itemGold: myItems,

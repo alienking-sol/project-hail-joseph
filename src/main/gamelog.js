@@ -21,6 +21,8 @@ state.jsonl      One line per second of game time:
                  costs = 3 closest champions
   stacked        partly hidden icon rings found under other icons
   call           the call on screen
+  wouldSay       with coaching calls switched off: what the coach would have said
+  junglePlan     (jungle only, once) the opening plan: route, start camp, finish side, why
   why            every call the coach considered and why it was said or not
                  (said, gap = too soon after the last call, budget = calls-per-5-min limit,
                  cooldown, showing = another call on screen, off = switched off, fighting)
@@ -65,7 +67,7 @@ class GameLog {
     const name = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}_${String(d.getHours()).padStart(2, '0')}-${String(d.getMinutes()).padStart(2, '0')}`;
     this.dir = path.join(this.root, name);
     fs.mkdirSync(this.dir, { recursive: true });
-    this.lastT = -1; this.evSeen = new Set();
+    this.lastT = -1; this.evSeen = new Set(); this.planLogged = false;
     try { fs.writeFileSync(path.join(this.dir, 'README.txt'), README); } catch (e) { /* logging only */ }
     const games = fs.readdirSync(this.root).filter((f) => /^\d{4}-/.test(f)).sort();
     for (const old of games.slice(0, Math.max(0, games.length - 5))) fs.rmSync(path.join(this.root, old), { recursive: true, force: true });
@@ -85,7 +87,7 @@ class GameLog {
       hideCap: s.hideCap,
       team: st.myTeam,
       phase: st.phase,
-      me: { champ: st.me.champKey, role: st.me.role, lane: st.me.lane, laneLearned: !!st.me.laneLearned, lvl: st.me.level, hp: r2(st.me.hpPct), gold: Math.round(st.me.gold), cs: st.me.cs, dead: st.me.isDead },
+      me: { champ: st.me.champKey, role: st.me.role, roleSrc: st.me.roleSrc, lane: st.me.lane, laneLearned: !!st.me.laneLearned, lvl: st.me.level, hp: r2(st.me.hpPct), gold: Math.round(st.me.gold), cs: st.me.cs, dead: st.me.isDead },
       opp: st.opp ? { champ: st.opp.champKey, lvl: st.opp.level, cs: st.opp.cs, dead: st.opp.isDead } : null,
       jungler: st.enemyJungler ? st.enemyJungler.champKey : null,
       mm: mm ? {
@@ -103,7 +105,9 @@ class GameLog {
       stacked: rawDet && rawDet.enemyStacked && rawDet.enemyStacked.length ? rawDet.enemyStacked.map(pt) : undefined,
       call: s.call ? { kind: s.call.kind, text: s.call.text } : null,
       why: s.coachDebug && s.coachDebug.length ? s.coachDebug : undefined,
+      wouldSay: s.wouldSay ? { kind: s.wouldSay.kind, text: s.wouldSay.text } : undefined,
     };
+    if (s.junglePlan && !this.planLogged) { this.planLogged = true; line.junglePlan = s.junglePlan; }
     const ev = (st.keyEvents || []).filter((e) => !this.evSeen.has(e.id));
     if (ev.length) { for (const e of ev) this.evSeen.add(e.id); line.ev = ev.map((e) => ({ kind: e.kind, ours: e.ours, t: Math.round(e.t) })); }
     // every 10s: the item build and what it was based on, plus enemy items, so builds can be checked later

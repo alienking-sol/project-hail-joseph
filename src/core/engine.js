@@ -171,9 +171,12 @@ class Engine {
     const sty = HJStyle.sanitize(this.settings.style);
     this.coach.cfg.showSeconds = sty.callSeconds;
     this.coach.cfg.budget = sty.callBudget;
-    this.coach.kinds = { jungle: sty.kJungle, laning: sty.kLaning, objectives: sty.kObjectives, fights: sty.kFights };
-    const call = this.settings.callsEnabled === false ? null : this.coach.evaluate(st || testStats(mm), mm, now);
-    return { now, callsOn: this.settings.callsEnabled !== false, stats: st, minimap: mm, call, coachDebug: this.coach.debug || [], build: this.feats.itemBuild ? this._build(st, wallNow) : null, features: this.feats };
+    this.coach.kinds = { jungle: sty.kJungle, laning: sty.kLaning, objectives: sty.kObjectives, fights: sty.kFights, junglePlan: sty.kJunglePlan };
+    // The coach always runs, so the game log shows what it would have said even with calls off
+    const would = this.coach.evaluate(st || testStats(mm), mm, now);
+    const callsOn = this.settings.callsEnabled !== false;
+    const call = callsOn ? would : null;
+    return { now, callsOn, wouldSay: callsOn ? null : would, junglePlan: this.coach.jg && this.coach.jg.plan, stats: st, minimap: mm, call, coachDebug: this.coach.debug || [], build: this.feats.itemBuild ? this._build(st, wallNow) : null, features: this.feats };
   }
 }
 

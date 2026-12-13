@@ -239,10 +239,11 @@ if (PREVIEW) {
   const offEl = document.createElement('div'); offEl.id = 'pv-off'; offEl.className = 'hidden'; document.body.appendChild(offEl);
   // one example per kind of call (same text as the settings page shows)
   const SAMPLE_CALLS = [
-    { k: 'kJungle', kind: 'jungler', text: 'Kha\'Zix near you', level: 'danger' },
-    { k: 'kLaning', kind: 'back', text: 'Wave crashed — recall window (1,350g)', level: 'go' },
-    { k: 'kObjectives', kind: 'objective', text: 'Voidgrubs in 1:10 — slow push now for lane priority', level: 'info' },
-    { k: 'kFights', kind: 'fight', text: 'Fight forming: 5v4 — numbers advantage', level: 'go' },
+    { k: 'kJungle', kind: 'jungler', text: 'Kha\'Zix near you — back off', level: 'danger' },
+    { k: 'kLaning', kind: 'back', text: 'Wave crashed, 1,350g — recall now', level: 'go' },
+    { k: 'kObjectives', kind: 'objective', text: 'Voidgrubs in 1:10 — shove your wave so you\'re there first, or crash and recall', level: 'info' },
+    { k: 'kFights', kind: 'fight', text: 'Fight forming: 5v4 for 18s — take the fight', level: 'go' },
+    { k: 'kJunglePlan', kind: 'jgplan', text: 'Start Blue, full clear, finish bot — bot has setup into Jhin/Miss Fortune', level: 'info' },
   ];
   let loop = null, step = 0, vis = { calls: true, call: true, stats: true, build: true };
   const base = () => ({ panels: {}, minimap: { x: -9999, y: 0, size: 10 }, visible: {}, edit: false, showGhosts: true });

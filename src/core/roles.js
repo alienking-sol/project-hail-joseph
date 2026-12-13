@@ -55,7 +55,7 @@ function jungleCalls(ctx) {
       const known = jg && !jg.isDead ? jgFarFrom(ctx, tgt.pos, 15, 0.45) : true;
       if (!known || dist(myPos, tgt.pos) > 0.6) continue;
       const jgNote = jg && !jg.isDead ? `, ${jg.champ} shown ${where(ctx.jgTrack)}` : '';
-      out.push({ kind: 'gank', priority: 71, text: `${tgt.enemy.champ} pushed up ${LANE_NAME[lane]}${jgNote} — gank window`, level: 'go', spot: tgt.pos });
+      out.push({ kind: 'gank', priority: 71, text: `${tgt.enemy.champ} pushed up ${LANE_NAME[lane]}${jgNote} — gank ${LANE_NAME[lane]} now, or keep farming`, level: 'go', spot: tgt.pos });
       break;
     }
   }
@@ -66,7 +66,7 @@ function jungleCalls(ctx) {
       if (!o || !o.alive) continue;
       const spot = OBJECTIVES[key];
       if (dist(myPos, spot) <= 0.3 && dist(ctx.jgTrack, spot) >= 0.5) {
-        out.push({ kind: 'jgobj', priority: 73, text: `${jg.champ} shown ${where(ctx.jgTrack)} — ${spot.name} window`, level: 'go', spot });
+        out.push({ kind: 'jgobj', priority: 73, text: `${jg.champ} shown ${where(ctx.jgTrack)} — start ${spot.name} now, or take their camps`, level: 'go', spot });
         break;
       }
     }
@@ -87,7 +87,7 @@ function roamCalls(ctx) {
     if (!tgt) continue;
     const jg = st.enemyJungler;
     if (jg && !jg.isDead && !jgFarFrom(ctx, tgt.pos, 20, 0.35)) continue;
-    out.push({ kind: 'roam', priority: 68, text: `Wave crashed, ${tgt.enemy.champ} pushed up ${LANE_NAME[lane]} — roam window`, level: 'go', spot: tgt.pos });
+    out.push({ kind: 'roam', priority: 68, text: `Wave crashed, ${tgt.enemy.champ} pushed up ${LANE_NAME[lane]} — roam ${LANE_NAME[lane]}, or ward and plate`, level: 'go', spot: tgt.pos });
     break;
   }
   return out;
@@ -98,7 +98,7 @@ function visionCalls(ctx) {
   const { st, me, zone } = ctx;
   const myBase = st.myTeam === 'CHAOS' ? 'RED_BASE' : 'BLUE_BASE';
   if (!['UTILITY', 'JUNGLE'].includes(me.role) || zone !== myBase || me.hasControlWard || me.gold < 75 || st.gameTime < 240) return [];
-  return [{ kind: 'controlward', priority: 46, text: 'No control ward in your inventory — 75g in shop', level: 'info' }];
+  return [{ kind: 'controlward', priority: 46, text: 'No control ward — buy one before you leave base', level: 'info' }];
 }
 
 module.exports = { jungleCalls, roamCalls, visionCalls, laneTarget };

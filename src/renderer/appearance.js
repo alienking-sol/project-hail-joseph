@@ -105,7 +105,7 @@
   }
 
   // "What to call": Preview shows that kind's example; switching a kind shows it on/greyed out
-  const KIND_NAME = { kJungle: 'Jungler', kLaning: 'Laning and recalls', kObjectives: 'Objectives', kFights: 'Teamfights' };
+  const KIND_NAME = { kJungle: 'Jungler', kLaning: 'Laning and recalls', kObjectives: 'Objectives', kFights: 'Teamfights', kJunglePlan: 'Jungle plan' };
   const callFrame = () => $('pv-call') && $('pv-call').contentWindow;
   const showKind = (k) => { const f = callFrame(); if (f) f.postMessage({ type: 'show', k }, '*'); };
   for (const b of document.querySelectorAll('[data-play]')) b.onclick = () => showKind(b.dataset.play);
@@ -120,6 +120,26 @@
       : m.what === 'done' ? 'Done — pick a kind to preview, or play all again'
         : `Example: ${KIND_NAME[m.k] || ''} call${st[m.k] ? '' : ' (switched off)'}`;
   });
+  // Section switches: a section's settings are greyed out and locked while its switch is off,
+  // with a line saying which switch turns them back on.
+  const syncDeps = () => {
+    for (const el of document.querySelectorAll('.sec-state')) { const sw = $(el.dataset.for); el.textContent = sw && sw.checked ? 'On' : 'Off'; }
+    for (const d of document.querySelectorAll('[data-dep]')) {
+      const sw = $(d.dataset.dep); const off = !!(sw && !sw.checked);
+      d.classList.toggle('dep-off', off);
+      d.inert = off;
+      let note = d.previousElementSibling && d.previousElementSibling.classList.contains('dep-note') ? d.previousElementSibling : null;
+      if (off && !note) {
+        note = document.createElement('p'); note.className = 'dep-note';
+        const label = sw.getAttribute('aria-label') || 'the switch above';
+        note.textContent = `Off — turn on “${label}” above to use these settings.`;
+        d.parentNode.insertBefore(note, d);
+      } else if (!off && note) note.remove();
+    }
+  };
+  for (const id of ['calls', 'v-call', 'v-stats', 'v-build', 'ghosts']) if ($(id)) $(id).addEventListener('change', syncDeps);
+  setTimeout(syncDeps, 0); setTimeout(syncDeps, 400);
+
   // switching a part on or off updates its preview straight away
   for (const id of ['calls', 'v-call', 'v-stats', 'v-build', 'ghosts']) if ($(id)) $(id).addEventListener('change', () => { readVis(); push(false); });
   $('st-reset').onclick = () => { st = Object.assign({}, S.DEFAULT_STYLE); render(); push(true); hj.invoke('settings:set', { style: Object.assign({}, S.DEFAULT_STYLE) }); };

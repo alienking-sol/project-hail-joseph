@@ -19,6 +19,7 @@ const { cannonWave } = require('./waveclock');
 const K = require('./champknowledge');
 const roles = require('./roles');
 const { teamfightCalls } = require('./teamfight');
+const jungle = require('./jungle');
 
 const CONFIG = {
   showSeconds: 6,
@@ -31,6 +32,7 @@ const CONFIG = {
     jungler: 12, spotted: 90, unseen: 75, push: 45, take: 45, objective: 30, event: 0,
     back: 60, oppback: 90, cannon: 90, holdback: 90, spike: 20, level2: 9999, freeze: 150, behind: 180,
     firstclear: 9999, lowhp: 60, missing: 60, sideopen: 120, item: 30,
+    jgplan: 0, jgnext: 0, jgpace: 0, jgcross: 60, jgdead: 60, jghover: 120,
     fight: 45, lostfight: 60, carrydead: 60, gank: 60, jgobj: 60, scuttle: 9999, roam: 90, controlward: 300, matchup: 9999, respect: 20,
   },
   firstBackGold: 1100,     // first back: a real component, not a walk
@@ -111,7 +113,7 @@ class Coach {
     else if (this.jgNearSince != null) { this.jgNearSince = null; this.jgAwaySince = now; }
     // after laning only warn when you're alone in a side lane — mid-map she's always "near"
     if (arrived && !grouped && (laning || inLane)) {
-      add('jungler', 100, `${jg.champ} near you${jgAge < 1 ? '' : ` (${Math.round(jgAge)}s ago)`}`, { level: 'danger', urgent: true });
+      add('jungler', 100, me.role === 'JUNGLE' ? `${jg.champ} near you — fight if you're ahead, or back off` : `${jg.champ} near you — back off${jgAge < 1 ? '' : ` (seen ${Math.round(jgAge)}s ago)`}`, { level: 'danger', urgent: true });
     }
     // 2. Deep in a side lane after laning with most of their team off the map
     if (!laning && posSure && (zone === 'TOP' || zone === 'BOT') && prog != null && prog > 0.55 && !grouped && mm) {
@@ -122,31 +124,31 @@ class Coach {
         return !g || g.age >= c.missingAge;
       });
       if (alive.length >= 3 && missing.length >= 3) {
-        add('missing', 90, `${missing.length} enemies missing — you're deep ${LANE_NAME[zone]}`, { level: 'danger' });
+        add('missing', 90, `${missing.length} enemies missing, you're deep ${LANE_NAME[zone]} — back off or join your team`, { level: 'danger' });
       }
     }
     // 3. Low HP with a threat close
     if (me.hpPct < 0.35 && posSure && !fighting && !grouped) {
       const close = visible.find((e) => !e.inferred && dist(e, myPos) < 0.15);
       if (close || (posSure && inLane && prog != null && prog > 0.5)) {
-        add('lowhp', 78, close ? `Low HP with ${nameOf(close.champ)} close — recall window` : 'Low HP and pushed up — recall window', { level: 'warn' });
+        add('lowhp', 78, close ? `Low HP, ${nameOf(close.champ)} close — recall now` : 'Low HP and pushed up — recall now, or walk back to tower', { level: 'warn' });
       }
     }
     // 4. First clear ending: the first gank window of the game (once)
     if (laning && jg && !jg.isDead && t >= 170 && t <= 230 && once('firstclear') && (inLane || (!posSure && !!me.lane)) && jgAge !== 0 && ((jg.level || 0) >= 3 || t >= 190)) {
-      add('firstclear', 66, `${jg.champ}'s first clear ends about now — gank window, ward river`, { level: 'warn', onceKey: 'firstclear' });
+      add('firstclear', 66, me.role === 'JUNGLE' ? `${jg.champ}'s first clear ends about now — expect them at a scuttle` : `${jg.champ}'s first clear ends about now — ward river, or play near your tower`, { level: 'warn', onceKey: 'firstclear' });
     }
     // 5. Jungler just spotted far away → window to play (laning only)
-    if (justSpotted && laning && posSure && inLane && !grouped && dist(jgTrack, myPos) > c.spottedFarDist) {
+    if (justSpotted && t >= 120 && laning && posSure && inLane && !grouped && dist(jgTrack, myPos) > c.spottedFarDist) {
       const z = zoneOf(jgTrack);
       const where = z === 'RIVER' ? `in ${sideOf(jgTrack).replace(' side', '')}-side river` : z === 'JUNGLE' ? `in the ${sideOf(jgTrack)} jungle` : ZONE_NAME[z] || sideOf(jgTrack);
-      add('spotted', 70, `${jg.champ} spotted ${where} — ${LANE_NAME[lane]} is clear to push`, { level: 'go' });
+      add('spotted', 70, `${jg.champ} shown ${where} — ${LANE_NAME[lane]} is safe: push and plate, or trade`, { level: 'go' });
     }
     // 6. Jungler unseen a long time while I'm pushed up
     const unseenGap = laning ? c.cooldown.unseen : c.cooldown.unseen * 2;   // after laning it's mostly noise
     if (jg && !jg.isDead && (st.enemiesDead || 0) < 3 && posSure && !grouped && inLane && (this.last.unseen == null || now - this.last.unseen >= unseenGap) && (jgAge == null ? t > 210 : jgAge >= c.unseenAge) && prog != null && prog > 0.6) {
       const spot = pickWard(st.myTeam, lane, prog);
-      add('unseen', 60, `${jg.champ} unseen${jgAge == null ? '' : ` ${Math.round(jgAge)}s`} and you're pushed up${spot ? ` — ward ${spot.name}` : ''}`, { level: 'warn', spot });
+      add('unseen', 60, `${jg.champ} not seen${jgAge == null ? '' : ` for ${Math.round(jgAge)}s`}, you're pushed up — ${spot ? `ward ${spot.name}, or back off` : 'back off or ward'}`, { level: 'warn', spot });
     }
 
     // ---------- Events: Baron, Elder, Ace, inhibitors (once each) ----------
@@ -156,18 +158,18 @@ class Coach {
       const key = 'ev' + e.id;
       if (!once(key) || t - e.t > 20) continue;   // say it within 20s or not at all
       const ok = { onceKey: key };
-      if (e.kind === 'baron') add('event', 88, e.ours ? 'Baron buff for 3 minutes — siege window' : 'Enemy Baron for 3 minutes — clear waves, avoid fights', { level: e.ours ? 'go' : 'warn', ...ok });
-      else if (e.kind === 'elder') add('event', 88, e.ours ? 'Elder buff for 2:30 — fight window' : 'Enemy Elder for 2:30 — avoid fights', { level: e.ours ? 'go' : 'warn', ...ok });
+      if (e.kind === 'baron') add('event', 88, e.ours ? 'Baron buff 3:00 — group and siege a tower now' : 'Enemy Baron 3:00 — clear waves under tower, don\'t fight', { level: e.ours ? 'go' : 'warn', ...ok });
+      else if (e.kind === 'elder') add('event', 88, e.ours ? 'Elder 2:30 — force the fight now' : 'Enemy Elder 2:30 — don\'t fight, wait it out', { level: e.ours ? 'go' : 'warn', ...ok });
       else if (e.kind === 'ace' && e.ours) {
         const secs = minEnemyRespawn < 999 ? ` — ${Math.round(minEnemyRespawn)}s until they're back` : '';
-        add('event', 89, enemyInhibDown && minEnemyRespawn >= 30 ? `Ace with an inhib down${secs} — end window` : `Ace${secs} — objective window`, { level: 'go', ...ok });
+        add('event', 89, enemyInhibDown && minEnemyRespawn >= 30 ? `Ace${secs} — end now: inhib is down` : `Ace${secs} — take Baron or a tower, then recall`, { level: 'go', ...ok });
       }
     }
 
     // ---------- Fights won / lane opponent dead ----------
     if (laning && st.opp && st.opp.isDead && st.opp.respawn >= 12 && lane) {
       const backGold = me.itemGold < 600 ? c.firstBackGold : c.backGold;
-      add('push', 80, `${st.opp.champ} dead (${Math.round(st.opp.respawn)}s) — ${me.gold >= backGold ? 'shove, then recall' : 'shove and hit the tower'}`, { level: 'go' });
+      add('push', 80, `${st.opp.champ} dead ${Math.round(st.opp.respawn)}s — ${me.gold >= backGold ? 'shove, then recall' : 'shove and hit the tower'}`, { level: 'go' });
     }
     const obj = st.objectives || {};
     // enemies who stay dead long enough to use (one about to respawn doesn't count)
@@ -181,8 +183,8 @@ class Coach {
         const reach = me.role === 'JUNGLE' || (posSure && dist(myPos, OBJECTIVES[key]) <= c.takeRange);
         if (o && o.alive && reach) { target = OBJECTIVES[key].name; break; }
       }
-      if (target) add('take', 85, `${longDead.length} enemies dead for ${Math.round(longFor)}s — ${target} window`, { level: 'go', spot: OBJECTIVES[Object.keys(OBJECTIVES).find((k) => OBJECTIVES[k].name === target)] });
-      else if (!laning && up >= 2) add('take', 75, `${longDead.length} enemies dead for ${Math.round(longFor)}s — tower window`, { level: 'go' });
+      if (target) add('take', 85, `${longDead.length} enemies dead ${Math.round(longFor)}s — take ${target} now`, { level: 'go', spot: OBJECTIVES[Object.keys(OBJECTIVES).find((k) => OBJECTIVES[k].name === target)] });
+      else if (!laning && up >= 2) add('take', 75, `${longDead.length} enemies dead ${Math.round(longFor)}s — take a tower now`, { level: 'go' });
     }
 
     // ---------- Objective setup: one call per spawn ----------
@@ -194,10 +196,10 @@ class Coach {
       const mine = me.role === 'JUNGLE' || me.role === 'UTILITY' || (me.lane && (OBJ_LANES[me.lane] || []).includes(key));
       if (!mine) continue;
       const name = OBJECTIVES[key].name;
-      if (laning && me.lane && o.in > 50 && o.in <= 90) {
-        add('objective', 76, `${name} in ${fmt(o.in)} — slow push now for lane priority`, { level: 'info', spot: OBJECTIVES[key], onceKey: tag });
+      if (laning && (me.lane || me.role === 'JUNGLE') && o.in > 50 && o.in <= 90) {
+        add('objective', 76, me.role === 'JUNGLE' ? `${name} in ${fmt(o.in)} — keep a Smite charge, ward it, and have ${key === 'dragon' ? 'bot and mid' : 'top and mid'} shove first` : `${name} in ${fmt(o.in)} — shove your wave so you're there first, or crash and recall`, { level: 'info', spot: OBJECTIVES[key], onceKey: tag });
       } else if (!laning && o.in > 5 && o.in <= 60) {
-        add('objective', 76, `${name} in ${fmt(o.in)} — push your wave, then group`, { level: 'info', spot: OBJECTIVES[key], onceKey: tag });
+        add('objective', 76, me.role === 'JUNGLE' ? `${name} in ${fmt(o.in)} — ward it, keep Smite up, and call your lanes to shove` : `${name} in ${fmt(o.in)} — push your wave, then group`, { level: 'info', spot: OBJECTIVES[key], onceKey: tag });
       }
     }
 
@@ -211,11 +213,6 @@ class Coach {
         if (me.level === L && !(L === 6 && K.NO_LEVEL6.has(me.champKey))) add('spike', 70, spikeTable[L], { level: 'go', onceKey: tag });
         else this.once.add(tag);
       }
-    }
-    // the enemy jungler's ult, for laners (once)
-    if (jg && !jg.isDead && laning && (inLane || (!posSure && !!me.lane)) && (jg.level || 0) >= 6 && jg.level <= 7) {
-      const jinfo = K.infoFor(jg.champKey);
-      if (jinfo && jinfo.vs[6] && once('jgvs6')) add('respect', 60, jinfo.vs[6], { level: 'warn', onceKey: 'jgvs6' });
     }
     // matchup note at the start of the game (once, only for clear early-vs-late matchups)
     if (st.opp && t >= 5 && t <= 60 && once('matchup')) {
@@ -246,12 +243,13 @@ class Coach {
       else this.once.add(itemKey(who, fresh));     // not a spike: remember it silently
     };
     itemCall('me', me.champKey, me.items, (it, n) => add('item', 62, `${it.name} done — ${n}-item power spike`, { level: 'go', onceKey: itemKey('me', it) }), true);
-    if (st.opp) itemCall('opp', st.opp.champKey, st.opp.items, (it, n) => add('item', 52, `${st.opp.champ} finished ${it.name} — ${n}-item spike, respect trades`, { level: 'warn', onceKey: itemKey('opp', it) }), laning || inLane);
+    // enemy item spikes aren't announced (power-spike notifications are prohibited by Riot/Overwolf policy)
 
     // ---------- Role windows: jungle ganks/objectives, mid & support roams, vision ----------
     const myWaveR = mm && mm.waves && me.lane ? mm.waves[me.lane] : null;
     const ctx = { st, mm, me, myPos: posSure ? myPos : null, laning, t, jgTrack, myWave: myWaveR, zone: posSure ? zone : null };
-    const roleCands = me.role === 'JUNGLE' ? roles.jungleCalls(ctx) : roles.roamCalls(ctx);
+    this.jg = this.jg || {};
+    const roleCands = me.role === 'JUNGLE' ? roles.jungleCalls(ctx).concat(jungle.jungleCalls(ctx, this.jg)) : roles.roamCalls(ctx);
     for (const x of roleCands.concat(roles.visionCalls(ctx), teamfightCalls(ctx))) if (!x.onceKey || once(x.onceKey)) cands.push(x);
 
     // ---------- Laning (wave management + recall timing) ----------
@@ -269,7 +267,7 @@ class Coach {
 
       // level 2 race (once)
       if (t >= 40 && t <= 75 && me.level === 1) {
-        add('level2', 50, me.lane === 'BOT' ? 'Level 2 = first wave + 3 melee — first to it wins the trade' : 'Level 2 = first wave + 1 melee — first to it wins the trade', { level: 'info' });
+        add('level2', 50, me.lane === 'BOT' ? 'Level 2 race: first wave + 3 melee — push it and trade first' : 'Level 2 race: first wave + 1 melee — push it and trade first', { level: 'info' });
       }
       // level spikes vs lane opponent (one call per milestone)
       if (opp && !opp.isDead) {
@@ -277,7 +275,7 @@ class Coach {
           const tag = 'L' + L;
           if (this.spikes.has(tag)) continue;
           const vsNote = (K.infoFor(opp.champKey) || { vs: {} }).vs[L];
-          if (opp.level >= L && me.level < L) { this.spikes.add(tag); add('spike', 72, vsNote ? `${opp.champ} hit ${L} first — ${vsNote.replace(/^[^—]*— /, '').replace(/^it /, 'their ult ')}` : `${opp.champ} hit ${L} first — all-in threat`, { level: 'warn' }); break; }
+          if (opp.level >= L && me.level < L) { this.spikes.add(tag); break; }   // enemy power spikes aren't announced (Riot/Overwolf policy)
           if (me.level >= L && opp.level < L) { this.spikes.add(tag); if ((L === 2 || (L === 6 && !K.NO_LEVEL6.has(me.champKey))) && !(spikeTable && spikeTable[L])) add('spike', 72, `You hit ${L} first — trade window`, { level: 'go' }); break; }
         }
       }
@@ -287,25 +285,25 @@ class Coach {
       }
       // wave crashed on their tower → recall window
       if (ws === 'crashing' && (me.gold >= backGold || me.hpPct < 0.5)) {
-        add('back', 79, `Wave crashed — recall window (${me.gold.toLocaleString()}g)`, { level: 'go' });
+        add('back', 79, `Wave crashed, ${me.gold.toLocaleString()}g — recall now`, { level: 'go' });
       }
       // enemy wave on my tower: don't throw it away
       if ((ws === 'crashed-on-us' || ws === 'pushed') && me.hpPct < 0.45 && me.hpPct >= 0.2) {
-        add('holdback', 58, 'Enemy wave on your tower — recalling now loses it', { level: 'warn' });
+        add('holdback', 58, 'Enemy wave on your tower — catch it before you recall', { level: 'warn' });
       }
       // cannon wave coming: the best wave to crash before a recall
       if (cannonSoon && me.gold >= backGold - 200 && ws !== 'crashed-on-us') {
-        add('cannon', 55, cannonSoon.in <= 4 ? 'Cannon wave is in lane now — crashing it sets up a clean recall'
-          : `Cannon wave arrives in about ${Math.round(cannonSoon.in / 5) * 5 || 5}s — crashing it sets up a clean recall`, { level: 'info' });
+        add('cannon', 55, cannonSoon.in <= 4 ? 'Cannon wave in lane — crash it, then recall'
+          : `Cannon wave in ${Math.round(cannonSoon.in / 5) * 5 || 5}s — crash it, then recall`, { level: 'info' });
       }
       // lane state
       if (opp && t > 180) {
         const csLead = me.cs - opp.cs, lvlLead = me.level - opp.level;
         // ahead = ahead in one and not behind in the other (Live Client CS moves in steps of 10)
         if (csLead >= 0 && lvlLead >= 0 && (csLead >= 12 || lvlLead >= 1) && (ws === 'pushed' || ws === 'even') && myWave && myWave.clash != null && myWave.clash < 0.48) {
-          add('freeze', 45, "You're ahead and the wave is near your tower — freeze window", { level: 'info' });
+          add('freeze', 45, "You're ahead — freeze by your tower, or shove and plate", { level: 'info' });
         } else if ((csLead <= -15 && lvlLead <= 0) || lvlLead <= -2) {
-          add('behind', 40, 'Behind in lane — farming near your tower is safest', { level: 'info' });
+          add('behind', 40, 'Behind in lane — farm under tower, trade only with your jungler near', { level: 'info' });
         }
       }
     }
@@ -314,16 +312,17 @@ class Coach {
     if (!laning && posSure && (zone === 'TOP' || zone === 'BOT') && !grouped && visible.length >= 4) {
       const far = visible.filter((e) => dist(e, myPos) > 0.5);
       const objSoon = Object.values(obj).some((o) => o && !o.alive && o.in <= 60);
-      if (far.length >= 4 && !objSoon) add('sideopen', 50, `${far.length} enemies shown ${sideOf(far[0]).replace(' side', '')} side — ${LANE_NAME[zone]} is open`, { level: 'go' });
+      if (far.length >= 4 && !objSoon) add('sideopen', 50, `${far.length} enemies ${sideOf(far[0]).replace(' side', '')} side — push ${LANE_NAME[zone]}, or join them`, { level: 'go' });
     }
 
     // drop calls whose feature is off in this edition
     const F = this.feats;
     const U = this.kinds || {};
     const FIGHT = ['fight', 'lostfight', 'carrydead', 'take', 'event', 'missing', 'sideopen'];
-    const JUNGLE = ['jungler', 'spotted', 'unseen', 'firstclear', 'gank', 'scuttle', 'jgobj', 'respect'];
+    const JUNGLE = ['jungler', 'spotted', 'unseen', 'firstclear', 'respect'];
     const OBJ = ['objective'];
-    const userOk = (x) => FIGHT.includes(x.kind) ? U.fights !== false : JUNGLE.includes(x.kind) ? U.jungle !== false
+    const JPLAN = ['jgplan', 'jgnext', 'jgpace', 'jgcross', 'jgdead', 'jghover', 'gank', 'jgobj', 'scuttle'];
+    const userOk = (x) => JPLAN.includes(x.kind) ? U.junglePlan !== false : FIGHT.includes(x.kind) ? U.fights !== false : JUNGLE.includes(x.kind) ? U.jungle !== false
       : OBJ.includes(x.kind) ? U.objectives !== false : U.laning !== false;
     const allowed = (x) => userOk(x) && F.liveCalls !== false && (
       ['jungler', 'spotted', 'unseen', 'firstclear', 'missing', 'gank', 'scuttle'].includes(x.kind) ? F.junglerTracking
