@@ -74,6 +74,7 @@ class Coach {
     const add = (kind, priority, text, extra) => cands.push(Object.assign({ kind, priority, text }, extra || {}));
     const me = st.me;
     this.debug = [];
+    const skipNotes = [];   // candidate calls held back by a situation check (for the game log)
     if (me.isDead) { this.current = null; return null; }
 
     const myPos = mm && mm.me;
@@ -167,7 +168,7 @@ class Coach {
     }
 
     // ---------- Fights won / lane opponent dead ----------
-    if (laning && st.opp && st.opp.isDead && st.opp.respawn >= 12 && lane) {
+    if (laning && st.opp && st.opp.isDead && st.opp.respawn >= 12 && me.lane && posSure && zone === me.lane) {
       const backGold = me.itemGold < 600 ? c.firstBackGold : c.backGold;
       add('push', 80, `${st.opp.champ} dead ${Math.round(st.opp.respawn)}s — ${me.gold >= backGold ? 'shove, then recall' : 'shove and hit the tower'}`, { level: 'go' });
     }
@@ -196,10 +197,27 @@ class Coach {
       const mine = me.role === 'JUNGLE' || me.role === 'UTILITY' || (me.lane && (OBJ_LANES[me.lane] || []).includes(key));
       if (!mine) continue;
       const name = OBJECTIVES[key].name;
-      if (laning && (me.lane || me.role === 'JUNGLE') && o.in > 50 && o.in <= 90) {
-        add('objective', 76, me.role === 'JUNGLE' ? `${name} in ${fmt(o.in)} — keep a Smite charge, ward it, and have ${key === 'dragon' ? 'bot and mid' : 'top and mid'} shove first` : `${name} in ${fmt(o.in)} — shove your wave so you're there first, or crash and recall`, { level: 'info', spot: OBJECTIVES[key], onceKey: tag });
+      // a laner only gets "shove first" while actually in their own lane with a wave to shove —
+      // never from base, the jungle or while walking back. The once-key is only spent when the
+      // call is said, so it can still fire if they reach lane inside the window.
+      const inMyLane = posSure && inLane && zone === me.lane;
+      const myWave = mm && mm.waves && me.lane ? mm.waves[me.lane] : null;
+      const waveHere = !!(myWave && myWave.state && myWave.state !== 'unknown');
+      if (laning && me.role === 'JUNGLE' && o.in > 50 && o.in <= 90) {
+        add('objective', 76, `${name} in ${fmt(o.in)} — keep a Smite charge, ward it, and have ${key === 'dragon' ? 'bot and mid' : 'top and mid'} shove first`, { level: 'info', spot: OBJECTIVES[key], onceKey: tag });
+      } else if (laning && me.lane && o.in > 50 && o.in <= 90) {
+        if (!inMyLane) { skipNotes.push(`objective:${key}:not-in-lane`); }
+        else if (!waveHere) { skipNotes.push(`objective:${key}:no-wave`); }
+        else if (myWave.state === 'pushed' || myWave.state === 'crashed-on-us') {
+          add('objective', 76, `${name} in ${fmt(o.in)} — clear this wave first, then shove the next one and move`, { level: 'info', spot: OBJECTIVES[key], onceKey: tag });
+        } else {
+          add('objective', 76, `${name} in ${fmt(o.in)} — shove this wave so you're there first, or crash it and recall`, { level: 'info', spot: OBJECTIVES[key], onceKey: tag });
+        }
       } else if (!laning && o.in > 5 && o.in <= 60) {
-        add('objective', 76, me.role === 'JUNGLE' ? `${name} in ${fmt(o.in)} — ward it, keep Smite up, and call your lanes to shove` : `${name} in ${fmt(o.in)} — push your wave, then group`, { level: 'info', spot: OBJECTIVES[key], onceKey: tag });
+        const txt = me.role === 'JUNGLE' ? `${name} in ${fmt(o.in)} — ward it, keep Smite up, and call your lanes to shove`
+          : (posSure && inLane) ? `${name} in ${fmt(o.in)} — push your wave, then group`
+          : `${name} in ${fmt(o.in)} — group with your team at it`;
+        add('objective', 76, txt, { level: 'info', spot: OBJECTIVES[key], onceKey: tag });
       }
     }
 
@@ -257,6 +275,10 @@ class Coach {
     const opp = st.opp;
     const myWave = mm && mm.waves && me.lane ? mm.waves[me.lane] : null;
     const ws = myWave ? myWave.state : 'unknown';
+    // wave/trade/recall calls are about the lane you're standing in: never from base, the
+    // jungle, the river or while your icon isn't found
+    const atLane = !!(posSure && me.lane && zone === me.lane);
+    if (laner && !atLane) skipNotes.push('laning:not-in-lane');
     if (laner) {
       const backGold = me.itemGold < 600 ? c.firstBackGold : c.backGold;
       // the cannon wave that's in lane now (met within the last 12s) or arriving within 30s
@@ -266,7 +288,7 @@ class Coach {
       const enemyBase = st.myTeam === 'CHAOS' ? 'BLUE_BASE' : 'RED_BASE';
 
       // level 2 race (once)
-      if (t >= 40 && t <= 75 && me.level === 1) {
+      if (atLane && t >= 40 && t <= 75 && me.level === 1) {
         add('level2', 50, me.lane === 'BOT' ? 'Level 2 race: first wave + 3 melee — push it and trade first' : 'Level 2 race: first wave + 1 melee — push it and trade first', { level: 'info' });
       }
       // level spikes vs lane opponent (one call per milestone)
@@ -276,23 +298,23 @@ class Coach {
           if (this.spikes.has(tag)) continue;
           const vsNote = (K.infoFor(opp.champKey) || { vs: {} }).vs[L];
           if (opp.level >= L && me.level < L) { this.spikes.add(tag); break; }   // enemy power spikes aren't announced (Riot/Overwolf policy)
-          if (me.level >= L && opp.level < L) { this.spikes.add(tag); if ((L === 2 || (L === 6 && !K.NO_LEVEL6.has(me.champKey))) && !(spikeTable && spikeTable[L])) add('spike', 72, `You hit ${L} first — trade window`, { level: 'go' }); break; }
+          if (me.level >= L && opp.level < L) { this.spikes.add(tag); if (atLane && (L === 2 || (L === 6 && !K.NO_LEVEL6.has(me.champKey))) && !(spikeTable && spikeTable[L])) add('spike', 72, `You hit ${L} first — trade window`, { level: 'go' }); break; }
         }
       }
       // opponent recalled → crash and back / take plates
-      if (oppTrack && oppTrack.age === 0 && zoneOf(oppTrack) === enemyBase && !opp.isDead) {
+      if (atLane && oppTrack && oppTrack.age === 0 && zoneOf(oppTrack) === enemyBase && !opp.isDead) {
         add('oppback', 78, me.gold >= backGold - 300 ? `${opp.champ} backed — crash this wave, then recall` : `${opp.champ} backed — free plates if you crash the wave`, { level: 'go' });
       }
       // wave crashed on their tower → recall window
-      if (ws === 'crashing' && (me.gold >= backGold || me.hpPct < 0.5)) {
+      if (atLane && ws === 'crashing' && (me.gold >= backGold || me.hpPct < 0.5)) {
         add('back', 79, `Wave crashed, ${me.gold.toLocaleString()}g — recall now`, { level: 'go' });
       }
       // enemy wave on my tower: don't throw it away
-      if ((ws === 'crashed-on-us' || ws === 'pushed') && me.hpPct < 0.45 && me.hpPct >= 0.2) {
+      if (atLane && (ws === 'crashed-on-us' || ws === 'pushed') && me.hpPct < 0.45 && me.hpPct >= 0.2) {
         add('holdback', 58, 'Enemy wave on your tower — catch it before you recall', { level: 'warn' });
       }
       // cannon wave coming: the best wave to crash before a recall
-      if (cannonSoon && me.gold >= backGold - 200 && ws !== 'crashed-on-us') {
+      if (atLane && cannonSoon && me.gold >= backGold - 200 && ws !== 'crashed-on-us') {
         add('cannon', 55, cannonSoon.in <= 4 ? 'Cannon wave in lane — crash it, then recall'
           : `Cannon wave in ${Math.round(cannonSoon.in / 5) * 5 || 5}s — crash it, then recall`, { level: 'info' });
       }
@@ -300,7 +322,7 @@ class Coach {
       if (opp && t > 180) {
         const csLead = me.cs - opp.cs, lvlLead = me.level - opp.level;
         // ahead = ahead in one and not behind in the other (Live Client CS moves in steps of 10)
-        if (csLead >= 0 && lvlLead >= 0 && (csLead >= 12 || lvlLead >= 1) && (ws === 'pushed' || ws === 'even') && myWave && myWave.clash != null && myWave.clash < 0.48) {
+        if (atLane && csLead >= 0 && lvlLead >= 0 && (csLead >= 12 || lvlLead >= 1) && (ws === 'pushed' || ws === 'even') && myWave && myWave.clash != null && myWave.clash < 0.48) {
           add('freeze', 45, "You're ahead — freeze by your tower, or shove and plate", { level: 'info' });
         } else if ((csLead <= -15 && lvlLead <= 0) || lvlLead <= -2) {
           add('behind', 40, 'Behind in lane — farm under tower, trade only with your jungler near', { level: 'info' });
@@ -329,7 +351,7 @@ class Coach {
         : ['take', 'objective', 'event', 'jgobj', 'fight', 'lostfight', 'carrydead'].includes(x.kind) ? F.objectiveCalls
           : F.laningCalls);
     // debug record for the game log: every candidate this tick and why it was or wasn't said
-    const dbg = [];
+    const dbg = skipNotes.slice();
     for (let i = cands.length - 1; i >= 0; i--) {
       const x = cands[i];
       const why = !allowed(x) ? 'off' : (fighting && x.priority < c.fightMinPriority && !x.urgent) ? 'fighting' : null;

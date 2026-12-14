@@ -68,10 +68,15 @@ test('objective timers follow kill events', () => {
   assert.strictEqual(Math.round(st.objectives.dragon.in), 250);
 });
 
+// standing in top lane (blue side) with our wave even
+const TOP_LANE_MM = () => ({ me: { x: 0.1, y: 0.2, src: 'icon' }, waves: { TOP: { state: 'even', clash: 0.5 } }, visibleEnemies: [], ghosts: [], allies: [] });
+
 test('coach: lane opponent dead → push call', () => {
   const st = stats.compute(game({ opp: { isDead: true, respawn: 25 } }));
-  const c = new Coach().evaluate(st, null, 100);
+  const c = new Coach().evaluate(st, TOP_LANE_MM(), 100);
   assert.strictEqual(c.kind, 'push');
+  const away = new Coach().evaluate(st, { ...TOP_LANE_MM(), me: { x: 0.08, y: 0.92, src: 'icon' } }, 100);   // in base
+  assert.ok(!away || away.kind !== 'push', away && away.text);
   assert.match(c.text, /Darius dead/);
 });
 
@@ -92,14 +97,17 @@ test('coach: jungler spotted far away → push window, then quiet', () => {
   assert.ok(!coach.evaluate(st, far, 110) || coach.evaluate(st, far, 110).kind === 'spotted'); // no new call within gap
 });
 
+// standing in bot lane with our wave pushing — the situation a "shove before Dragon" call needs
+const BOT_LANE_MM = (state = 'pushing') => ({ me: { x: 0.6, y: 0.93, src: 'icon' }, waves: { BOT: { state, clash: 0.5 } }, visibleEnemies: [], ghosts: [], allies: [] });
+
 test('coach: non-urgent calls are spaced by minGap', () => {
   const coach = new Coach();
   const st = stats.compute(game({ opp: { isDead: true, respawn: 25 } }));
-  const a = coach.evaluate(st, null, 0);
+  const a = coach.evaluate(st, TOP_LANE_MM(), 0);
   assert.strictEqual(a.kind, 'push');
   const st2 = stats.compute(game({ time: 230 })); st2.me.lane = 'BOT'; st2.me.role = 'BOTTOM';
-  assert.strictEqual(coach.evaluate(st2, null, 10), null);   // dragon call held back
-  assert.strictEqual(coach.evaluate(st2, null, 26).kind, 'objective');
+  assert.strictEqual(coach.evaluate(st2, BOT_LANE_MM(), 10), null);   // dragon call held back
+  assert.strictEqual(coach.evaluate(st2, BOT_LANE_MM(), 26).kind, 'objective');
 });
 
 test('coach: enemy jungler seen near me', () => {
@@ -113,7 +121,7 @@ test('coach: dragon soon → slow-push setup call, once per spawn', () => {
   const st = stats.compute(game({ time: 230 }));
   st.me.lane = 'BOT'; st.me.role = 'BOTTOM';
   const coach = new Coach();
-  const c = coach.evaluate(st, null, 0);
+  const c = coach.evaluate(st, BOT_LANE_MM(), 0);
   assert.strictEqual(c.kind, 'objective');
   assert.match(c.text, /Dragon in 1:10/);
   const again = coach.evaluate(stats.compute(game({ time: 240 })), null, 100);
@@ -123,10 +131,10 @@ test('coach: dragon soon → slow-push setup call, once per spawn', () => {
 test('coach: calls respect cooldowns', () => {
   const coach = new Coach();
   const st = stats.compute(game({ opp: { isDead: true, respawn: 25 } }));
-  const a = coach.evaluate(st, null, 0);
-  const b = coach.evaluate(st, null, 3);
-  assert.strictEqual(a, b);                 // still showing
-  const c = coach.evaluate(st, null, 10);   // shown 6s, push on cooldown
+  const a = coach.evaluate(st, TOP_LANE_MM(), 0);
+  const b = coach.evaluate(st, TOP_LANE_MM(), 3);
+  assert.ok(a && a === b);                  // still showing
+  const c = coach.evaluate(st, TOP_LANE_MM(), 10);   // shown 6s, push on cooldown
   assert.ok(!c || c.kind !== 'push');
 });
 
@@ -343,7 +351,7 @@ test('coach: call budget — no more than 6 non-urgent calls in 5 minutes', () =
   let n = 0;
   for (let now = 0; now < 300; now += 1) {
     const st = stats.compute(game({ opp: { isDead: true, respawn: 25 } }));
-    const c = coach.evaluate(st, null, now);
+    const c = coach.evaluate(st, TOP_LANE_MM(), now);
     if (c && c.at === now) n++;
   }
   assert.ok(n <= 6, `got ${n}`);
@@ -587,7 +595,7 @@ test('game log: README, meta, enemies, coach reasons, events and snapshots are r
 
 test('game 6 fixes: every objective gets its setup call, not just the first', () => {
   const coach = noOnce(new Coach(), 'matchup', 'firstclear', 'scuttle');
-  const mm = { me: { x: 0.1, y: 0.2, src: 'icon' }, waves: {}, visibleEnemies: [], ghosts: [], allies: [] };
+  const mm = { me: { x: 0.1, y: 0.2, src: 'icon' }, waves: { TOP: { state: 'even', clash: 0.5 } }, visibleEnemies: [], ghosts: [], allies: [] };
   const a = coach.evaluate(stats.compute(game({ time: 400 })), mm, 100);                    // Voidgrubs at 8:00
   assert.strictEqual(a.kind, 'objective');
   const st = stats.compute(game({ time: 830 })); st.phase = 'laning';                       // Herald at 15:00, in 70s
@@ -980,4 +988,19 @@ test('appearance: unsafe or out-of-range values are corrected', () => {
   assert.strictEqual(s.markerFade, 10);
   assert.strictEqual(s.markerStyle, 'dashed');
   assert.strictEqual(s.panelScale, 1.2);
+});
+
+test('objective setup: no "shove" call from base or the jungle — only in your lane with a wave', () => {
+  const mk = () => { const st = stats.compute(game({ time: 230 })); st.me.lane = 'BOT'; st.me.role = 'BOTTOM'; return st; };
+  const inBase = { me: { x: 0.08, y: 0.92, src: 'icon' }, waves: { BOT: { state: 'pushing', clash: 0.5 } }, visibleEnemies: [], ghosts: [], allies: [] };
+  const c1 = noOnce(new Coach(), 'matchup').evaluate(mk(), inBase, 0);
+  assert.ok(!c1 || c1.kind !== 'objective', c1 && c1.text);
+  const c2 = noOnce(new Coach(), 'matchup').evaluate(mk(), null, 0);                    // position unknown
+  assert.ok(!c2 || c2.kind !== 'objective', c2 && c2.text);
+  const coach = noOnce(new Coach(), 'matchup');
+  coach.evaluate(mk(), inBase, 0);
+  const c3 = coach.evaluate(mk(), BOT_LANE_MM(), 40);                                     // reached lane: now it fires
+  assert.ok(c3 && c3.kind === 'objective' && /shove this wave/.test(c3.text), c3 && c3.text);
+  const c4 = noOnce(new Coach(), 'matchup').evaluate(mk(), BOT_LANE_MM('pushed'), 0);    // their wave on us
+  assert.ok(c4 && /clear this wave first/.test(c4.text), c4 && c4.text);
 });
