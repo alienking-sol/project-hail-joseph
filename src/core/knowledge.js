@@ -87,6 +87,11 @@ const SOURCES = [
   'LoL Recommender — jungle clear times (26.24)',
   'lol-coaching.net — jungle pathing; lolsuggest — jungle pathing guide; boostroom — clear routes',
   'Riot developer policy (11 Mar 2025); Overwolf Riot compliance page',
+  'expcarry — wave management, minion schedule, level 2, recall (checked for 26.24)',
+  'Boostroom — objective control 90-60-30 setup; Dignitas — objective timing, objective control, decision making',
+  'Metabot — recall timing and gold; Mobalytics — recall timers, wave management, split push, support, playing from behind',
+  'Dodge.gg mid lane guide 2026; loltheory roaming; Hotspawn teamfighting',
+  'Full call-by-call list: docs/coaching-sources.md',
 ];
 
 module.exports = { PATCH, CAMPS, SCUTTLE_FIRST, SCUTTLE_RESPAWN, campPos, campSide, ROUTES, FULL_CLEAR_MEDIAN, JUNGLE_ARCHETYPE, archetypeOf,

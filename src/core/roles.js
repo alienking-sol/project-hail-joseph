@@ -81,6 +81,7 @@ function roamCalls(ctx) {
   const { st, mm, me, laning, myWave } = ctx;
   const out = [];
   if (!laning || !mm || !myWave || myWave.state !== 'crashing') return out;
+  if (!ctx.zone || ctx.zone !== me.lane) return out;   // you have to be in your lane to leave it
   const targets = me.role === 'MIDDLE' ? ['TOP', 'BOT'] : me.role === 'UTILITY' ? ['MID'] : [];
   for (const lane of targets) {
     const tgt = laneTarget(ctx, lane);
